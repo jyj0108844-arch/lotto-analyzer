@@ -15,6 +15,7 @@
   <button data-t="stats" class="on" type="button">통계 분석</button>
   <button data-t="gen" type="button">번호 생성기</button>
   <button data-t="check" type="button">당첨 확인</button>
+  <button data-t="prize" type="button">1등 분석</button>
 </nav>
 <main>
 <section id="stats" class="on">
@@ -61,6 +62,16 @@
     <div class="pickrow"><label>회차 <input type="number" id="drawNo" min="1" step="1"></label><button class="btn ghost" id="latestBtn" type="button">최신 회차</button></div>
     <div id="winBox" style="margin-top:8px"></div>
   </div>
+  <div class="card"><h2>용지 사진으로 확인 (QR 자동 인식)</h2>
+    <div class="warn" style="margin:0 0 8px">로또 용지 아래의 QR코드가 잘 보이도록 밝은 곳에서 찍어 주세요. 사진은 이 기기에서만 처리되고 밖으로 전송되지 않아요.</div>
+    <div class="actions" style="margin-top:0"><button class="btn" id="scanCamBtn" type="button">카메라로 촬영</button><button class="btn ghost" id="scanPickBtn" type="button">사진 선택 (여러 장 가능)</button></div>
+    <input type="file" id="scanCam" accept="image/*" capture="environment" hidden>
+    <input type="file" id="scanPick" accept="image/*" multiple hidden>
+    <div class="warn" id="scanMsg" style="color:#e0301e"></div>
+    <div class="thumbs" id="scanPrev"></div>
+    <div id="scanConfirm"></div>
+    <div id="scanOut"></div>
+  </div>
   <div class="card"><h2>내 번호 입력 (한 줄에 한 게임, 번호 6개)</h2>
     <textarea id="mine" placeholder="예) 3 11 19 27 33 41&#10;5, 12, 18, 24, 30, 44"></textarea>
     <div class="actions"><button class="btn" id="judge" type="button">판정하기</button></div>
@@ -72,10 +83,35 @@
     <tr><td>1등</td><td>6개 일치</td></tr><tr><td>2등</td><td>5개 + 보너스 일치</td></tr><tr><td>3등</td><td>5개 일치</td></tr><tr><td>4등</td><td>4개 일치</td></tr><tr><td>5등</td><td>3개 일치</td></tr></table>
   </div>
 </section>
+<section id="prize">
+  <div class="card"><h2>1. 회차별 1등 당첨자 수 · 1인당 당첨금 추이</h2>
+    <div class="pickrow" id="rangeBtns"><button class="btn ghost on" data-r="100" type="button">최근 100회</button><button class="btn ghost" data-r="0" type="button">전체 보기</button></div>
+    <div class="chartbox"><b>1등 당첨자 수 (빨간 점: 0명=이월)</b><canvas id="cWin"></canvas></div>
+    <div class="chartbox"><b>1등 1인당 당첨금 (이월 회차는 끊김)</b><canvas id="cPrize"></canvas></div>
+    <div class="note" id="ptip"></div>
+  </div>
+  <div class="card"><h2>2. 1등 당첨자 수 분포 (전 회차)</h2>
+    <div class="chartbox"><canvas id="cDist"></canvas></div>
+    <div class="warn">가로: 1등 당첨자 수(명), 세로: 회차 수. 분홍색 막대가 가장 흔한 구간입니다.</div>
+    <div class="note" id="distNote"></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>3-1. 1인당 당첨금 최고 TOP 10</h2><div id="tHigh"></div></div>
+    <div class="card"><h2>3-2. 1인당 당첨금 최저 TOP 10</h2><div id="tLow"></div></div>
+  </div>
+  <div class="card"><h2>4. 1등 0명(이월) 회차와 다음 회차</h2><div class="note" id="carryNote"></div><div id="carryList"></div></div>
+  <div class="card"><h2>5. 1·2·3등 당첨금 총액과 평균</h2><div id="rankTable"></div><div class="note" id="rankNote"></div></div>
+  <p class="warn">당첨금은 회차별 공식 결과 기준 세전 금액이며, 지급 후 세금은 반영하지 않았습니다.</p>
+</section>
 </main>
 <div class="toast" id="toast"></div>
 <script src="data.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
+<script src="prize-engine.js"></script>
+<script src="prize-ui.js"></script>
+<script src="lib/jsQR.js"></script>
+<script src="scan-engine.js"></script>
+<script src="scan-ui.js"></script>
 </body>
 </html>
