@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>로또 6/45 데이터 분석 &amp; 황금조합 번호 생성기</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>로또 6/45 데이터 분석 &amp; 황금조합 생성기<small id="meta"></small></h1>
+  <button class="theme" id="themeBtn" type="button">다크 모드</button>
+</header>
+<nav id="tabs">
+  <button data-t="stats" class="on" type="button">통계 분석</button>
+  <button data-t="gen" type="button">번호 생성기</button>
+  <button data-t="check" type="button">당첨 확인</button>
+</nav>
+<main>
+<section id="stats" class="on">
+  <div class="card"><h2>번호대 색상</h2>
+    <div class="legend"><span><i class="yellow"></i>1~10</span><span><i class="blue"></i>11~20</span><span><i class="red"></i>21~30</span><span><i class="gray"></i>31~40</span><span><i class="green"></i>41~45</span></div>
+    <div id="allFreq" class="bars"></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>많이 나온 번호 Top 10</h2><div id="top10"></div></div>
+    <div class="card"><h2>적게 나온 번호 Bottom 10</h2><div id="bottom10"></div></div>
+    <div class="card"><h2>최근 10주 미출현(콜드) 번호</h2><div id="cold10"></div></div>
+    <div class="card"><h2>최근 20주 미출현(콜드) 번호</h2><div id="cold20"></div></div>
+    <div class="card"><h2>홀짝 비율 (홀:짝)</h2><div id="oddEven" class="bars"></div><div class="note" id="oddNote"></div></div>
+    <div class="card"><h2>번호대별 분포</h2><div id="rangeDist" class="bars"></div></div>
+    <div class="card"><h2>6개 번호 총합 분포</h2><div id="sumDist" class="bars"></div><div class="note" id="sumNote"></div></div>
+  </div>
+  <p class="warn">로또는 매 회차 독립 추첨이라 과거 통계가 미래 당첨 확률을 높이지 않습니다. 재미와 참고용으로만 사용하세요.</p>
+</section>
+
+<section id="gen">
+  <div class="card"><h2>1. 모드 선택</h2>
+    <div class="modes" id="modes">
+      <label><input type="radio" name="mode" value="balance" checked><span><b>황금 밸런스</b><small>홀짝 3:3·4:2, 총합 균형, 번호대 분산</small></span></label>
+      <label><input type="radio" name="mode" value="cold"><span><b>미출현 반등</b><small>오래 안 나온 번호에 가중치</small></span></label>
+      <label><input type="radio" name="mode" value="hot"><span><b>핫 넘버 다빈출</b><small>많이 나온 번호에 가중치</small></span></label>
+      <label><input type="radio" name="mode" value="random"><span><b>완전 랜덤</b><small>모든 번호 동일 확률</small></span></label>
+    </div>
+  </div>
+  <div class="card"><h2>2. 고정수 / 제외수</h2>
+    <div class="pickrow"><button class="btn ghost" id="pf" type="button">고정수 선택 (최대 3)</button><button class="btn ghost" id="pe" type="button">제외수 선택 (최대 5)</button><button class="btn ghost" id="pc" type="button">초기화</button></div>
+    <div class="pickrow" id="picked"></div>
+    <div class="picker" id="picker"></div>
+    <div class="warn" id="pickHint">번호 선택 방식을 고른 뒤 번호를 눌러 주세요. 한 번 더 누르면 해제됩니다.</div>
+  </div>
+  <div class="card"><h2>3. 생성</h2>
+    <div class="actions"><button class="btn" id="go" type="button">5게임 생성</button><button class="btn ghost" id="copy" type="button" disabled>텍스트 복사</button><button class="btn ghost" id="toCheck" type="button" disabled>당첨 확인으로 보내기</button></div>
+    <div class="warn" id="err" style="color:#e0301e"></div>
+    <div class="ticket" id="ticket" hidden></div>
+  </div>
+</section>
+
+<section id="check">
+  <div class="card"><h2>당첨번호 조회</h2>
+    <div class="pickrow"><label>회차 <input type="number" id="drawNo" min="1" step="1"></label><button class="btn ghost" id="latestBtn" type="button">최신 회차</button></div>
+    <div id="winBox" style="margin-top:8px"></div>
+  </div>
+  <div class="card"><h2>내 번호 입력 (한 줄에 한 게임, 번호 6개)</h2>
+    <textarea id="mine" placeholder="예) 3 11 19 27 33 41&#10;5, 12, 18, 24, 30, 44"></textarea>
+    <div class="actions"><button class="btn" id="judge" type="button">판정하기</button></div>
+    <div class="warn" id="err2" style="color:#e0301e"></div>
+    <div id="judgeOut"></div>
+  </div>
+  <div class="card"><h2>등수 기준</h2>
+    <table><tr><th>등수</th><th>조건</th></tr>
+    <tr><td>1등</td><td>6개 일치</td></tr><tr><td>2등</td><td>5개 + 보너스 일치</td></tr><tr><td>3등</td><td>5개 일치</td></tr><tr><td>4등</td><td>4개 일치</td></tr><tr><td>5등</td><td>3개 일치</td></tr></table>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<script src="data.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
