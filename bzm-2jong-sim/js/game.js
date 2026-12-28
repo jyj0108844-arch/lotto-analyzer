@@ -1,8 +1,8 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=11';
-import { buildWorld, createBike } from './entities.js?v=11';
-import { makeScoreboardDisplay } from './textures.js?v=11';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=12';
+import { buildWorld, createBike } from './entities.js?v=12';
+import { makeScoreboardDisplay } from './textures.js?v=12';
 
 const MAX_STEER = 0.88;          // 최대 조향각(rad) ≈ 50° → 저속 최소 회전반경 ≈ 1.33m
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
@@ -449,7 +449,7 @@ export class Game {
     if (this.camMode === 'top') {
       const ahead = 1.2;
       const tx = bx + fx * ahead, tz = bz + fz * ahead;
-      const h = this.isPortrait ? 20 : 15.5;
+      const h = this.isPortrait ? 17 : 12.5;
       this.camPos.lerp(new THREE.Vector3(tx, h, tz), this.snapCamera ? 1 : 1 - Math.exp(-dt * 6));
       this.camLook.lerp(new THREE.Vector3(tx, 0, tz), this.snapCamera ? 1 : 1 - Math.exp(-dt * 8));
       this.camUp.set(0, 0, -1);

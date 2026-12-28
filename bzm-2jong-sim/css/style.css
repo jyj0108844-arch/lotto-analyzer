@@ -93,6 +93,7 @@ body[data-screen="play"] #hud { display: block; }
   min-width: 72px; justify-content: flex-start;
 }
 .hud-btn svg { width: 15px; height: 15px; fill: #fff; flex: 0 0 auto; }
+.hb-label { white-space: nowrap; }
 .hud-btn.active { background: rgba(255, 138, 0, 0.95); border-color: rgba(255, 255, 255, 0.7); }
 .hud-btn:active { transform: scale(0.96); }
 
