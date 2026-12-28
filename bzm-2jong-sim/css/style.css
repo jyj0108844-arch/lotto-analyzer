@@ -472,7 +472,7 @@ kbd {
 /* v2: 모바일 세로 HUD 콤팩트 — 코스 배지·점수판·버튼이 겹치거나 잘리지 않게 */
 @media (max-width: 560px) {
   .hud-top {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
     padding: calc(6px + env(safe-area-inset-top)) 8px 0 8px;
     gap: 5px;
   }

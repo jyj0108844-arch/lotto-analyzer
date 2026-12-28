@@ -691,8 +691,8 @@ export function createBike() {
   steerGroup.add(gauge.mesh);
   // 헤드라이트 카울(주황 네이셸) + 스모크 스크린
   const cowlMat = new THREE.MeshStandardMaterial({ color: 0xff8a00, roughness: 0.45, metalness: 0.15 });
-  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.145, 18, 12), cowlMat);
-  cowl.scale.set(1.08, 0.86, 1.05);
+  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.14, 18, 12), cowlMat);
+  cowl.scale.set(1.02, 0.8, 1.0);
   cowl.position.set(0, 0.02, 0.09);
   steerGroup.add(cowl);
   const screenMat = new THREE.MeshStandardMaterial({ color: 0x18222e, roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
@@ -838,6 +838,8 @@ export function createBike() {
   lean.add(hips);
 
   setShadow(lean, true, false);
+  gauge.mesh.castShadow = false;
+  gauge.mesh.receiveShadow = false;
   return { yaw, lean, steerGroup, frontWheel, rearWheel, legL, legR, upper, helmet, arms, gauge, WHEEL_R };
 }
 

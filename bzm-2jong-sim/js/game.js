@@ -21,11 +21,11 @@ const STEER_RETURN_MIN = 0.75, STEER_RETURN_MAX = 3.00, STEER_RETURN_EXP = 1.10;
 
 // ---- v2 1인칭(운전자 눈) 카메라 ----
 const CAM_ORDER = ['chase', 'fpv', 'top'];
-const FPV_EYE = new THREE.Vector3(0, 1.82, -0.10);   // 바이크 로컬(lean) 좌표 — 헬멧 눈높이
+const FPV_EYE = new THREE.Vector3(0, 1.86, -0.20);   // 바이크 로컬(lean) 좌표 — 헬멧 눈높이
 const FPV_PITCH_PORTRAIT = -0.42;                    // 약 -24° 내려다보며 핸들·계기판·노면이 함께 보이게
-const FPV_PITCH_LANDSCAPE = -0.34;                   // 약 -19.5°
-const FPV_FOV_PORTRAIT = 86;
-const FPV_FOV_LANDSCAPE = 74;
+const FPV_PITCH_LANDSCAPE = -0.36;                   // 약 -20.5°
+const FPV_FOV_PORTRAIT = 88;
+const FPV_FOV_LANDSCAPE = 76;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;

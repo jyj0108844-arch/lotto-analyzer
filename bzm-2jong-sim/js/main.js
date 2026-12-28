@@ -99,6 +99,15 @@ function applySteerMode(m, save) {
   lastFrame.deg = null;
 }
 
+// 조작 방식 토글 (시작 화면 + 일시정지 메뉴의 같은 버튼 세트)
+document.querySelectorAll('.steer-seg .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    audio.unlock();
+    audio.uiClick();
+    applySteerMode(b.dataset.steer, true);
+  });
+});
+
 // ---------- 시작 화면 ----------
 function renderBest() {
   const full = records.full;
