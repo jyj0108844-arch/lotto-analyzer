@@ -15,7 +15,7 @@ import {
   makeBackTexture,
   makeRailTexture,
   makeNeonTexture,
-} from './textures.js?v=5';
+} from './textures.js?v=6';
 import {
   createBike,
   createCar,
@@ -25,7 +25,7 @@ import {
   createBuilding,
   createGantry,
   createNeonSignMaterial,
-} from './entities.js?v=5';
+} from './entities.js?v=6';
 
 const STEP = 1 / 60;
 const LANES = [-3, 0, 3];
@@ -129,11 +129,11 @@ export class Game {
 
     // ---- lights ----
     scene.add(new THREE.HemisphereLight(0x3a5a8c, 0x06080c, 1.05));
-    const key = new THREE.DirectionalLight(0x8fc4ff, 1.1);
+    const key = new THREE.DirectionalLight(0x8fc4ff, 0.75);
     key.position.set(-6, 12, 8);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0xff4a6a, 0.35);
-    rim.position.set(5, 4, -8);
+    const rim = new THREE.DirectionalLight(0x7a9cff, 0.18);
+    rim.position.set(6, 8, -10);
     scene.add(rim);
 
     // ---- road ----

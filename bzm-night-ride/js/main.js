@@ -1,6 +1,6 @@
 // BZM NIGHT RIDE — UI wiring, input, persistence, sharing.
-import { SoundEngine } from './audio.js?v=5';
-import { Game } from './game.js?v=5';
+import { SoundEngine } from './audio.js?v=6';
+import { Game } from './game.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.floor(Number(n) || 0).toLocaleString('ko-KR');
