@@ -1,7 +1,7 @@
 // 바즐모 2종소형 기능시험 연습장 — UI · 입력 · 기록 · 공유
-import { SoundEngine } from './audio.js';
-import { Game } from './game.js';
-import { COURSES, ORDER, PASS_SCORE } from './course.js';
+import { SoundEngine } from './audio.js?v=2';
+import { Game } from './game.js?v=2';
+import { COURSES, ORDER, PASS_SCORE } from './course.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -20,15 +20,16 @@ function saveJSON(key, val) {
 // ---------- 오류 표면 ----------
 const errBox = $('error-box');
 window.__errors = [];
-function showFatal(msg) {
-  window.__errors.push(String(msg));
+function showFatal(msg, stack) {
+  const full = String(msg) + (stack ? '\n' + String(stack).split('\n').slice(0, 4).join(' | ') : '');
+  window.__errors.push(full);
   if (errBox) {
     errBox.hidden = false;
-    errBox.textContent = '오류: ' + msg;
+    errBox.textContent = '오류: ' + full;
   }
 }
-window.addEventListener('error', (e) => showFatal((e && e.message) || 'Unknown error'));
-window.addEventListener('unhandledrejection', (e) => showFatal((e && e.reason) || 'Unhandled rejection'));
+window.addEventListener('error', (e) => showFatal((e && e.message) || 'Unknown error', e && e.error && e.error.stack));
+window.addEventListener('unhandledrejection', (e) => showFatal((e && e.reason) || 'Unhandled rejection', e && e.reason && e.reason.stack));
 
 // ---------- 오디오 ----------
 const audio = new SoundEngine();
