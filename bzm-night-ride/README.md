@@ -2,7 +2,10 @@
 
 > 바즐모(@bajeulmo) 빗속 야간 고속도로 라이딩 미니게임 — 설치 없이 브라우저에서 바로 실행되는 Three.js 3D 웹 게임.
 
-**Live:** https://jyj0108844-arch.github.io/bzm-night-ride/
+**Live:** https://jyj0108844-arch.github.io/lotto-analyzer/bzm-night-ride/
+
+> 호스팅 메모: 현재 GitHub 연결(앱 토큰)에 새 저장소 생성 권한(`repository_creation`)이 없어, 사용 중인 GitHub Pages 사이트인 `lotto-analyzer` 저장소의 `bzm-night-ride/` 폴더로 배포했습니다. 나중에 별도 `bzm-night-ride` 저장소를 만들면 이 폴더를 그대로 옮겨 푸시하고 Pages를 켜면 됩니다(모든 경로가 상대 경로라 수정 불필요).
+> 자산 캐시는 GitHub Pages 기본 10분(`max-age=600`)입니다. 수정 후 즉시 반영이 필요하면 `index.html` 의 `?v=` 와 `js/main.js`·`js/game.js` 의 import `?v=` 숫자를 올리세요.
 
 ## 플레이 방법
 

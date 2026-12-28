@@ -15,7 +15,7 @@ import {
   makeBackTexture,
   makeRailTexture,
   makeNeonTexture,
-} from './textures.js';
+} from './textures.js?v=2';
 import {
   createBike,
   createCar,
@@ -25,7 +25,7 @@ import {
   createBuilding,
   createGantry,
   createNeonSignMaterial,
-} from './entities.js';
+} from './entities.js?v=2';
 
 const STEP = 1 / 60;
 const LANES = [-3, 0, 3];
