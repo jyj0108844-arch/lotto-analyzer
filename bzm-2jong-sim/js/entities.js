@@ -1,25 +1,25 @@
 // 3D 월드(낮 기능시험장) + 시험용 모터사이클/응시자 모델
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=17';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=18';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeTankTexture, makeCloudTexture,
   makeBannerTexture, makeAdBannerTexture, KFONT,
-} from './textures.js?v=17';
+} from './textures.js?v=18';
 
 // ---------- v2: 시험장 광고 현수막 7종 (우리 채널 홍보) ----------
 const AD_BANNERS = [
-  { key: 'bajeulmo', bg: '#ff7a1a', bg2: '#ff5a00', accent: '#15171b', text: '#ffffff', subText: '@bajeulmo · 글로벌 바이크 매거진', subColor: '#fff3e0', tag: '글로벌 바이크 매거진', tagBg: '#15171b', tagText: '#ffb400', title: '바즐모' },
-  { key: 'dawn', bg: '#12203f', bg2: '#0b1428', accent: '#f0b54a', text: '#f7e3b0', subText: '소등연기 · 서한 — 감성 락발라드 / R&B', subColor: '#c9b07a', tag: '새벽 레코드', tagBg: '#f0b54a', tagText: '#0b1428', title: '새벽 레코드' },
-  { key: 'runpop', bg: '#f2fbff', bg2: '#d4f1ff', accent: '#06b6d4', text: '#083b52', subText: '매거진 플리 — 달리는 순간의 플레이리스트', subColor: '#0e7490', tag: '매거진 플리', tagBg: '#06b6d4', tagText: '#ffffff', title: '러닝팝' },
-  { key: 'pokemon', bg: '#e6312b', bg2: '#b71c1c', accent: '#ffffff', text: '#ffffff', subText: '포켓몬 카드 공략 · 데일리 뉴스', subColor: '#ffe1de', tag: '리치맨 포켓몬', tagBg: '#ffffff', tagText: '#c62828', title: '리치맨 포켓몬' },
-  { key: 'aibrief', bg: '#12306b', bg2: '#0a1d42', accent: '#ffc81a', text: '#ffffff', subText: 'AI 뉴스 & 미스터리 도감', subColor: '#ffe28a', tag: '오늘의 AI 브리핑', tagBg: '#ffc81a', tagText: '#0a1d42', title: '오늘의 AI 브리핑' },
-  { key: 'travel', bg: '#e8fbf5', bg2: '#c4f2e3', accent: '#0e9f7a', text: '#065f46', subText: '초보 해외여행 가이드', subColor: '#0f766e', tag: '같이가자 여행', tagBg: '#0e9f7a', tagText: '#ffffff', title: '같이가자 여행' },
-  { key: 'ad', bg: '#ffd21f', bg2: '#ffb800', accent: '#15171b', text: '#15171b', subText: '바즐모 파트너 입점 환영 — 배너 · 협찬 문의', subColor: '#3a2a00', tag: '광고 · 협찬 문의', tagBg: '#15171b', tagText: '#ffd21f', title: '광고 · 협찬 문의' },
+  { key: 'bajeulmo', bg: '#ff7a1a', bg2: '#ff5a00', accent: '#15171b', titleColor: '#ffffff', subText: '@bajeulmo · 글로벌 바이크 매거진', subColor: '#fff3e0', tag: '글로벌 바이크 매거진', tagBg: '#15171b', tagText: '#ffb400', title: '바즐모' },
+  { key: 'dawn', bg: '#12203f', bg2: '#0b1428', accent: '#f0b54a', titleColor: '#f7e3b0', subText: '소등연기 · 서한 — 감성 락발라드 / R&B', subColor: '#c9b07a', tag: '새벽 레코드', tagBg: '#f0b54a', tagText: '#0b1428', title: '새벽 레코드' },
+  { key: 'runpop', bg: '#f2fbff', bg2: '#d4f1ff', accent: '#06b6d4', titleColor: '#083b52', subText: '매거진 플리 — 달리는 순간의 플레이리스트', subColor: '#0e7490', tag: '매거진 플리', tagBg: '#06b6d4', tagText: '#ffffff', title: '러닝팝' },
+  { key: 'pokemon', bg: '#e6312b', bg2: '#b71c1c', accent: '#ffffff', titleColor: '#ffffff', subText: '포켓몬 카드 공략 · 데일리 뉴스', subColor: '#ffe1de', tag: '리치맨 포켓몬', tagBg: '#ffffff', tagText: '#c62828', title: '리치맨 포켓몬' },
+  { key: 'aibrief', bg: '#12306b', bg2: '#0a1d42', accent: '#ffc81a', titleColor: '#ffffff', subText: 'AI 뉴스 & 미스터리 도감', subColor: '#ffe28a', tag: '오늘의 AI 브리핑', tagBg: '#ffc81a', tagText: '#0a1d42', title: '오늘의 AI 브리핑' },
+  { key: 'travel', bg: '#e8fbf5', bg2: '#c4f2e3', accent: '#0e9f7a', titleColor: '#065f46', subText: '초보 해외여행 가이드', subColor: '#0f766e', tag: '같이가자 여행', tagBg: '#0e9f7a', tagText: '#ffffff', title: '같이가자 여행' },
+  { key: 'ad', bg: '#ffd21f', bg2: '#ffb800', accent: '#15171b', titleColor: '#15171b', subText: '바즐모 파트너 입점 환영 — 배너 · 협찬 문의', subColor: '#3a2a00', tag: '광고 · 협찬 문의', tagBg: '#15171b', tagText: '#ffd21f', title: '광고 · 협찬 문의' },
   // ↓ 제휴·협찬 자리 예시 배너 (특정 업체명 없이 일반 문구만 — 거짓 광고 아님)
-  { key: 'bikeshop', bg: '#23272e', bg2: '#14171c', accent: '#9df000', text: '#ffffff', subText: '신차 · 중고 · 헬멧 · 장비 · 튜닝샵 입점 환영', subColor: '#c6e88a', tag: '신차 · 중고 협찬 모집', tagBg: '#9df000', tagText: '#14171c', title: '바이크 업체 모집' },
-  { key: 'riderfood', bg: '#fff1e0', bg2: '#ffdfc0', accent: '#e85d04', text: '#7a2e00', subText: '전국 투어 성지 · 바이크 주차 완비', subColor: '#9a4a12', tag: '라이더 맛집 · 카페 협찬 모집', tagBg: '#e85d04', tagText: '#ffffff', title: '라이더 맛집 · 카페' },
-  { key: 'school', bg: '#1c2b4a', bg2: '#0e1830', accent: '#9fd0ff', text: '#ffffff', subText: '바즐모 파트너 배너 — 문의 환영', subColor: '#bcd7f5', tag: '파트너 광고 문의', tagBg: '#9fd0ff', tagText: '#0e1830', title: '2종소형 면허학원 · 정비샵' },
+  { key: 'bikeshop', bg: '#23272e', bg2: '#14171c', accent: '#9df000', titleColor: '#ffffff', subText: '신차 · 중고 · 헬멧 · 장비 · 튜닝샵 입점 환영', subColor: '#c6e88a', tag: '신차 · 중고 협찬 모집', tagBg: '#9df000', tagText: '#14171c', title: '바이크 업체 모집' },
+  { key: 'riderfood', bg: '#fff1e0', bg2: '#ffdfc0', accent: '#e85d04', titleColor: '#7a2e00', subText: '전국 투어 성지 · 바이크 주차 완비', subColor: '#9a4a12', tag: '라이더 맛집 · 카페 협찬 모집', tagBg: '#e85d04', tagText: '#ffffff', title: '라이더 맛집 · 카페' },
+  { key: 'school', bg: '#1c2b4a', bg2: '#0e1830', accent: '#9fd0ff', titleColor: '#ffffff', subText: '바즐모 파트너 배너 — 문의 환영', subColor: '#bcd7f5', tag: '파트너 광고 문의', tagBg: '#9fd0ff', tagText: '#0e1830', title: '2종소형 면허학원 · 정비샵' },
 ];
 
 const D2Z = (d) => -d; // 코스 진행거리 d → 월드 z
@@ -410,13 +410,13 @@ function buildBackground(scene, scoreboard) {
   // 절차적 캔버스 텍스처 — 외부 이미지 0. 코스 검지선을 가리지 않도록 경기장 바깥(펜스·건물)에만 배치.
   const adTex = AD_BANNERS.map((spec) => makeAdBannerTexture(spec));
   const adMat = adTex.map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.82, metalness: 0.0, side: THREE.DoubleSide }));
-  const addFenceBanner = (specIdx, side, d, w = 5.6, h = 1.28, y = 1.22) => {
+  const addFenceBanner = (specIdx, side, d, w = 5.6, h = 1.34, y = 1.24) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), adMat[specIdx]);
     if (side === 'right') {
-      m.position.set(YARD.x1 + 0.33, y, D2Z(d));
+      m.position.set(YARD.x1 - 0.34, y, D2Z(d));   // 펜스 안쪽(경기장 쪽) — 철조망에 가려지지 않게
       m.rotation.y = -Math.PI / 2;
     } else {
-      m.position.set(YARD.x0 - 0.33, y, D2Z(d));
+      m.position.set(YARD.x0 + 0.34, y, D2Z(d));
       m.rotation.y = Math.PI / 2;
     }
     group.add(m);
@@ -427,16 +427,16 @@ function buildBackground(scene, scoreboard) {
       group.add(rope);
     }
   };
-  // 오른쪽 펜스 (x1) — 진행 방향
-  addFenceBanner(0, 'right', 8);
-  addFenceBanner(2, 'right', 22);
-  addFenceBanner(4, 'right', 37);
-  addFenceBanner(7, 'right', 44.5);
-  addFenceBanner(5, 'right', 52);
-  addFenceBanner(1, 'right', 66);
-  addFenceBanner(8, 'right', 73.5);
-  // 왼쪽 펜스 (x0) — 진행 방향
-  addFenceBanner(3, 'left', 12);
+  // 오른쪽 펜스 (x1) — 진행 방향 (기존 6m 지점 현수막과 겹치지 않게 16m부터)
+  addFenceBanner(0, 'right', 16);
+  addFenceBanner(2, 'right', 23.5);
+  addFenceBanner(4, 'right', 38);
+  addFenceBanner(7, 'right', 45.5);
+  addFenceBanner(5, 'right', 53);
+  addFenceBanner(1, 'right', 66.5);
+  addFenceBanner(8, 'right', 74);
+  // 왼쪽 펜스 (x0) — 진행 방향 (기존 10m 지점 현수막과 겹치지 않게 17.5m부터)
+  addFenceBanner(3, 'left', 17.5);
   addFenceBanner(6, 'left', 27);
   addFenceBanner(9, 'left', 35);
   addFenceBanner(1, 'left', 43);
@@ -449,9 +449,9 @@ function buildBackground(scene, scoreboard) {
     m.position.set(x, y, -87.9);
     group.add(m);
   };
-  addWallBanner(0, -16.2, 6.9, 8.2, 2.05);
-  addWallBanner(5, -6.0, 6.9, 8.2, 2.05);
-  addWallBanner(4, 4.2, 6.9, 8.2, 2.05);
+  addWallBanner(0, -16.0, 6.5, 9.4, 2.35);
+  addWallBanner(5, -6.2, 6.5, 9.4, 2.35);
+  addWallBanner(4, 3.6, 6.5, 9.4, 2.35);
   // 펜스 밖 대형 입간판(무빙 포스트) 3개 — 펜스 위로 보이는 원경 광고판
   const addBillboard = (specIdx, x, d, w = 7.2, h = 1.8, y = 3.5) => {
     const gAd = new THREE.Group();

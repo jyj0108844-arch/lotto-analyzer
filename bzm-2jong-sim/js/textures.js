@@ -462,7 +462,7 @@ function fitFont(ctx, text, weight, size, maxW, minSize = 26) {
   return s;
 }
 
-export function makeAdBannerTexture({ bg, bg2, accent, text, subText, subColor, tag, tagBg, tagText, badge = true, width: W = 1024, height: H = 256 }) {
+export function makeAdBannerTexture({ bg, bg2, accent, title, titleColor, subText, subColor, tag, tagBg, tagText, badge = true, width: W = 1024, height: H = 256 }) {
   const { c, ctx } = canvas2d(W, H);
   // 바탕(위에서 아래로 살짝 그라디언트)
   const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -499,21 +499,21 @@ export function makeAdBannerTexture({ bg, bg2, accent, text, subText, subColor, 
   // 제목
   const rightReserve = badge ? 210 : 60;
   const maxW = W - 56 - rightReserve;
-  const size = fitFont(ctx, text, 900, Math.round(H * 0.40), maxW, 34);
-  ctx.fillStyle = text;
+  const size = fitFont(ctx, title, 900, Math.round(H * 0.40), maxW, 34);
+  ctx.fillStyle = titleColor || '#ffffff';
   ctx.textAlign = 'left';
   ctx.font = `900 ${size}px ${KFONT}`;
   ctx.shadowColor = 'rgba(0,0,0,0.18)';
   ctx.shadowBlur = 6;
   ctx.shadowOffsetY = 3;
-  ctx.fillText(text, 54, H * 0.50);
+  ctx.fillText(title, 54, H * 0.50);
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
   // 서브 문구
   if (subText) {
     const s2 = fitFont(ctx, subText, 700, Math.round(H * 0.155), maxW, 20);
-    ctx.fillStyle = subColor || text;
+    ctx.fillStyle = subColor || titleColor || '#ffffff';
     ctx.font = `700 ${s2}px ${KFONT}`;
     ctx.fillText(subText, 56, H * 0.845);
   }
