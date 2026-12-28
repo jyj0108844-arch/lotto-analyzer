@@ -1,11 +1,26 @@
 // 3D 월드(낮 기능시험장) + 시험용 모터사이클/응시자 모델
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=15';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=16';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeTankTexture, makeCloudTexture,
-  makeBannerTexture, KFONT,
-} from './textures.js?v=15';
+  makeBannerTexture, makeAdBannerTexture, KFONT,
+} from './textures.js?v=16';
+
+// ---------- v2: 시험장 광고 현수막 7종 (우리 채널 홍보) ----------
+const AD_BANNERS = [
+  { key: 'bajeulmo', bg: '#ff7a1a', bg2: '#ff5a00', accent: '#15171b', text: '#ffffff', subText: '@bajeulmo · 글로벌 바이크 매거진', subColor: '#fff3e0', tag: '글로벌 바이크 매거진', tagBg: '#15171b', tagText: '#ffb400', title: '바즐모' },
+  { key: 'dawn', bg: '#12203f', bg2: '#0b1428', accent: '#f0b54a', text: '#f7e3b0', subText: '소등연기 · 서한 — 감성 락발라드 / R&B', subColor: '#c9b07a', tag: '새벽 레코드', tagBg: '#f0b54a', tagText: '#0b1428', title: '새벽 레코드' },
+  { key: 'runpop', bg: '#f2fbff', bg2: '#d4f1ff', accent: '#06b6d4', text: '#083b52', subText: '매거진 플리 — 달리는 순간의 플레이리스트', subColor: '#0e7490', tag: '매거진 플리', tagBg: '#06b6d4', tagText: '#ffffff', title: '러닝팝' },
+  { key: 'pokemon', bg: '#e6312b', bg2: '#b71c1c', accent: '#ffffff', text: '#ffffff', subText: '포켓몬 카드 공략 · 데일리 뉴스', subColor: '#ffe1de', tag: '리치맨 포켓몬', tagBg: '#ffffff', tagText: '#c62828', title: '리치맨 포켓몬' },
+  { key: 'aibrief', bg: '#12306b', bg2: '#0a1d42', accent: '#ffc81a', text: '#ffffff', subText: 'AI 뉴스 & 미스터리 도감', subColor: '#ffe28a', tag: '오늘의 AI 브리핑', tagBg: '#ffc81a', tagText: '#0a1d42', title: '오늘의 AI 브리핑' },
+  { key: 'travel', bg: '#e8fbf5', bg2: '#c4f2e3', accent: '#0e9f7a', text: '#065f46', subText: '초보 해외여행 가이드', subColor: '#0f766e', tag: '같이가자 여행', tagBg: '#0e9f7a', tagText: '#ffffff', title: '같이가자 여행' },
+  { key: 'ad', bg: '#ffd21f', bg2: '#ffb800', accent: '#15171b', text: '#15171b', subText: '바즐모 파트너 입점 환영 — 배너 · 협찬 문의', subColor: '#3a2a00', tag: '광고 · 협찬 문의', tagBg: '#15171b', tagText: '#ffd21f', title: '광고 · 협찬 문의' },
+  // ↓ 제휴·협찬 자리 예시 배너 (특정 업체명 없이 일반 문구만 — 거짓 광고 아님)
+  { key: 'bikeshop', bg: '#23272e', bg2: '#14171c', accent: '#9df000', text: '#ffffff', subText: '신차 · 중고 · 헬멧 · 장비 · 튜닝샵 입점 환영', subColor: '#c6e88a', tag: '신차 · 중고 협찬 모집', tagBg: '#9df000', tagText: '#14171c', title: '바이크 업체 모집' },
+  { key: 'riderfood', bg: '#fff1e0', bg2: '#ffdfc0', accent: '#e85d04', text: '#7a2e00', subText: '전국 투어 성지 · 바이크 주차 완비', subColor: '#9a4a12', tag: '라이더 맛집 · 카페 협찬 모집', tagBg: '#e85d04', tagText: '#ffffff', title: '라이더 맛집 · 카페' },
+  { key: 'school', bg: '#1c2b4a', bg2: '#0e1830', accent: '#9fd0ff', text: '#ffffff', subText: '바즐모 파트너 배너 — 문의 환영', subColor: '#bcd7f5', tag: '파트너 광고 문의', tagBg: '#9fd0ff', tagText: '#0e1830', title: '2종소형 면허학원 · 정비샵' },
+];
 
 const D2Z = (d) => -d; // 코스 진행거리 d → 월드 z
 
@@ -391,6 +406,77 @@ function buildBackground(scene, scoreboard) {
   banner2.rotation.y = Math.PI / 2;
   group.add(banner2);
 
+  // ---------- v2: 시험장 펜스·건물 광고 현수막 (채널 홍보) ----------
+  // 절차적 캔버스 텍스처 — 외부 이미지 0. 코스 검지선을 가리지 않도록 경기장 바깥(펜스·건물)에만 배치.
+  const adTex = AD_BANNERS.map((spec) => makeAdBannerTexture(spec));
+  const adMat = adTex.map((t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.82, metalness: 0.0, side: THREE.DoubleSide }));
+  const addFenceBanner = (specIdx, side, d, w = 5.6, h = 1.28, y = 1.22) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), adMat[specIdx]);
+    if (side === 'right') {
+      m.position.set(YARD.x1 + 0.33, y, D2Z(d));
+      m.rotation.y = -Math.PI / 2;
+    } else {
+      m.position.set(YARD.x0 - 0.33, y, D2Z(d));
+      m.rotation.y = Math.PI / 2;
+    }
+    group.add(m);
+    // 상·하단 현수막 고정끈(가늘게)
+    for (const dy of [h / 2, -h / 2]) {
+      const rope = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, w), new THREE.MeshStandardMaterial({ color: 0x3b424b, roughness: 0.7 }));
+      rope.position.set(m.position.x, y + dy, D2Z(d));
+      group.add(rope);
+    }
+  };
+  // 오른쪽 펜스 (x1) — 진행 방향
+  addFenceBanner(0, 'right', 8);
+  addFenceBanner(2, 'right', 22);
+  addFenceBanner(4, 'right', 37);
+  addFenceBanner(7, 'right', 44.5);
+  addFenceBanner(5, 'right', 52);
+  addFenceBanner(1, 'right', 66);
+  addFenceBanner(8, 'right', 73.5);
+  // 왼쪽 펜스 (x0) — 진행 방향
+  addFenceBanner(3, 'left', 12);
+  addFenceBanner(6, 'left', 27);
+  addFenceBanner(9, 'left', 35);
+  addFenceBanner(1, 'left', 43);
+  addFenceBanner(2, 'left', 59);
+  addFenceBanner(5, 'left', 67);
+  addFenceBanner(4, 'left', 75);
+  // 건물 외벽 대형 현수막 3장 (전 구간에서 잘 보이는 배경)
+  const addWallBanner = (specIdx, x, y, w, h) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), adMat[specIdx]);
+    m.position.set(x, y, -87.9);
+    group.add(m);
+  };
+  addWallBanner(0, -16.2, 6.9, 8.2, 2.05);
+  addWallBanner(5, -6.0, 6.9, 8.2, 2.05);
+  addWallBanner(4, 4.2, 6.9, 8.2, 2.05);
+  // 펜스 밖 대형 입간판(무빙 포스트) 3개 — 펜스 위로 보이는 원경 광고판
+  const addBillboard = (specIdx, x, d, w = 7.2, h = 1.8, y = 3.5) => {
+    const gAd = new THREE.Group();
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(w, h), adMat[specIdx]);
+    board.position.y = y;
+    gAd.add(board);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, h + 0.24, 0.12), new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.7, metalness: 0.3 }));
+    back.position.set(0, y, -0.08);
+    gAd.add(back);
+    for (const px of [-w * 0.34, w * 0.34]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, y, 10), new THREE.MeshStandardMaterial({ color: 0x4a525c, roughness: 0.5, metalness: 0.5 }));
+      pole.position.set(px, y / 2, -0.1);
+      gAd.add(pole);
+    }
+    gAd.position.set(x, 0, D2Z(d));
+    gAd.rotation.y = x > 0 ? -Math.PI / 2 + 0.28 : Math.PI / 2 - 0.28;
+    group.add(gAd);
+  };
+  addBillboard(3, YARD.x1 + 5.2, 30);
+  addBillboard(6, YARD.x1 + 5.2, 64);
+  addBillboard(1, YARD.x0 - 5.4, 48);
+  addBillboard(2, YARD.x0 - 5.4, 12);
+  addBillboard(7, YARD.x0 - 5.4, 71);
+  addBillboard(8, YARD.x1 + 5.2, 84);
+
   // 나무들
   const rnd = (() => { let s = 20261228; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4b30, roughness: 0.95 });
@@ -433,6 +519,46 @@ function buildBackground(scene, scoreboard) {
 
   scene.add(group);
   return group;
+}
+
+// ---------- v2: 핸들 마운트 디지털 속도계 (1인칭 시야용, 조향을 따라 회전) ----------
+function makeGaugeMesh() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const ctx = c.getContext('2d');
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  let last = -1;
+  const draw = (kmh) => {
+    const k = Math.max(0, Math.min(99, Math.round(Number(kmh) || 0)));
+    if (k === last) return;
+    last = k;
+    ctx.fillStyle = '#0b1118';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#ff8a00';
+    ctx.lineWidth = 9;
+    ctx.strokeRect(4.5, 4.5, 247, 119);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffd23f';
+    ctx.font = `900 92px ${KFONT}`;
+    ctx.fillText(String(k), 152, 68);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 28px ${KFONT}`;
+    ctx.fillText('km/h', 162, 86);
+    ctx.fillStyle = '#7fd6ff';
+    ctx.font = `800 24px ${KFONT}`;
+    ctx.fillText('속도', 162, 44);
+    t.needsUpdate = true;
+  };
+  draw(0);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.28, 0.14),
+    new THREE.MeshBasicMaterial({ map: t, toneMapped: false })
+  );
+  return { mesh, set: draw };
 }
 
 // ---------- 시험용 모터사이클 + 응시자 ----------
@@ -553,11 +679,27 @@ export function createBike() {
     // 클러치/브레이크 레버
     rod(steerGroup, gx * 0.9, 0.06, -0.02, gx * 1.12, 0.05, 0.10, 0.01, M.chrome, 6);
   }
-  // 계기판
-  const dash = box(0.2, 0.05, 0.14, M.darkMetal);
+  // 계기판 + v2 디지털 속도계 + 스크린(카울)
+  const dash = box(0.28, 0.05, 0.17, M.darkMetal);
   dash.position.set(0, 0.24, 0.02);
   dash.rotation.x = 0.5;
   steerGroup.add(dash);
+  const gauge = makeGaugeMesh();
+  gauge.mesh.position.set(0, 0.288, 0.045);
+  gauge.mesh.rotation.x = -(Math.PI / 2) - 0.61;
+  gauge.mesh.rotation.z = Math.PI;
+  steerGroup.add(gauge.mesh);
+  // 헤드라이트 카울(주황 네이셸) + 스모크 스크린
+  const cowlMat = new THREE.MeshStandardMaterial({ color: 0xff8a00, roughness: 0.45, metalness: 0.15 });
+  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.145, 18, 12), cowlMat);
+  cowl.scale.set(1.08, 0.86, 1.05);
+  cowl.position.set(0, 0.02, 0.09);
+  steerGroup.add(cowl);
+  const screenMat = new THREE.MeshStandardMaterial({ color: 0x18222e, roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.13), screenMat);
+  screenMesh.position.set(0, 0.235, 0.135);
+  screenMesh.rotation.x = -0.5;
+  steerGroup.add(screenMesh);
 
   // ----- 차체 -----
   // 엔진 블록
@@ -659,17 +801,19 @@ export function createBike() {
   helmet.add(stripe);
   lean.add(helmet);
 
-  // 팔 (어깨 → 그립)
+  // 팔 (어깨 → 그립) — 1인칭에서는 숨김
+  const arms = new THREE.Group();
+  lean.add(arms);
   for (const sx of [-1, 1]) {
-    rod(lean, sx * 0.22, 1.50, -0.08, sx * 0.30, 1.30, 0.14, 0.055, M.jacket, 10);
-    rod(lean, sx * 0.30, 1.30, 0.14, sx * 0.30, 1.08, 0.48, 0.05, M.jacket, 10);
+    rod(arms, sx * 0.22, 1.50, -0.08, sx * 0.30, 1.30, 0.14, 0.055, M.jacket, 10);
+    rod(arms, sx * 0.30, 1.30, 0.14, sx * 0.30, 1.08, 0.48, 0.05, M.jacket, 10);
     // 장갑 손
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), M.boot);
     hand.position.set(sx * 0.30, 1.07, 0.49);
-    lean.add(hand);
+    arms.add(hand);
   }
-  // 어깨 연결
-  rod(lean, -0.22, 1.50, -0.08, 0.22, 1.50, -0.08, 0.07, M.jacket, 10);
+  // 어꺼 연결
+  rod(arms, -0.22, 1.50, -0.08, 0.22, 1.50, -0.08, 0.07, M.jacket, 10);
 
   // 다리(골반 피벗 그룹) — 발 내딛기 애니메이션용
   const makeLeg = (side) => {
@@ -694,7 +838,7 @@ export function createBike() {
   lean.add(hips);
 
   setShadow(lean, true, false);
-  return { yaw, lean, steerGroup, frontWheel, rearWheel, legL, legR, upper, helmet, WHEEL_R };
+  return { yaw, lean, steerGroup, frontWheel, rearWheel, legL, legR, upper, helmet, arms, gauge, WHEEL_R };
 }
 
 // ---------- 월드 전체 ----------

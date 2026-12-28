@@ -449,3 +449,92 @@ export function makeBannerTexture() {
   ctx.fillText('바즐모 BZM · 2종소형 기능시험 연습장', W / 2, H / 2 + 2);
   return tex(c, { aniso: 4 });
 }
+
+// ---------- v2: 시험장 펜스·건물 광고 현수막 (채널 홍보 배너) ----------
+// 외부 이미지 없이 캔버스로 그리는 실내외 배너. 한국 야외 현수막 느낌으로 큰 제목 + 서브 문구 + 태그.
+function fitFont(ctx, text, weight, size, maxW, minSize = 26) {
+  let s = size;
+  ctx.font = `${weight} ${s}px ${KFONT}`;
+  while (ctx.measureText(text).width > maxW && s > minSize) {
+    s -= 3;
+    ctx.font = `${weight} ${s}px ${KFONT}`;
+  }
+  return s;
+}
+
+export function makeAdBannerTexture({ bg, bg2, accent, text, subText, subColor, tag, tagBg, tagText, badge = true, width: W = 1024, height: H = 256 }) {
+  const { c, ctx } = canvas2d(W, H);
+  // 바탕(위에서 아래로 살짝 그라디언트)
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, bg);
+  g.addColorStop(1, bg2 || bg);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // 대각선 광택
+  ctx.save();
+  ctx.globalAlpha = 0.08;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(W * 0.56, 0); ctx.lineTo(W * 0.70, 0); ctx.lineTo(W * 0.58, H); ctx.lineTo(W * 0.44, H);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // 좌우 포인트 바
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 16, H);
+  ctx.fillRect(W - 16, 0, 16, H);
+  // 태그(작은 캡슐)
+  let tx = 52;
+  ctx.textBaseline = 'middle';
+  if (tag) {
+    ctx.font = `800 27px ${KFONT}`;
+    const tw = ctx.measureText(tag).width;
+    ctx.fillStyle = tagBg || accent;
+    ctx.beginPath();
+    ctx.roundRect(tx, 24, tw + 36, 46, 23);
+    ctx.fill();
+    ctx.fillStyle = tagText || '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.fillText(tag, tx + 18, 48);
+  }
+  // 제목
+  const rightReserve = badge ? 210 : 60;
+  const maxW = W - 56 - rightReserve;
+  const size = fitFont(ctx, text, 900, Math.round(H * 0.40), maxW, 34);
+  ctx.fillStyle = text;
+  ctx.textAlign = 'left';
+  ctx.font = `900 ${size}px ${KFONT}`;
+  ctx.shadowColor = 'rgba(0,0,0,0.18)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 3;
+  ctx.fillText(text, 54, H * 0.50);
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  // 서브 문구
+  if (subText) {
+    const s2 = fitFont(ctx, subText, 700, Math.round(H * 0.155), maxW, 20);
+    ctx.fillStyle = subColor || text;
+    ctx.font = `700 ${s2}px ${KFONT}`;
+    ctx.fillText(subText, 56, H * 0.845);
+  }
+  // 오른쪽 재생 배지
+  if (badge) {
+    const cx = W - rightReserve / 2 - 8, cy = H / 2, r = Math.min(64, H * 0.27);
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.30, cy - r * 0.46);
+    ctx.lineTo(cx + r * 0.52, cy);
+    ctx.lineTo(cx - r * 0.30, cy + r * 0.46);
+    ctx.closePath();
+    ctx.fill();
+  }
+  return tex(c, { aniso: 8 });
+}

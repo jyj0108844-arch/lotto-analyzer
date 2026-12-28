@@ -1,16 +1,31 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=15';
-import { buildWorld, createBike } from './entities.js?v=15';
-import { makeScoreboardDisplay } from './textures.js?v=15';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=16';
+import { buildWorld, createBike } from './entities.js?v=16';
+import { makeScoreboardDisplay } from './textures.js?v=16';
 
 const MAX_STEER = 0.88;          // 최대 조향각(rad) ≈ 50° → 저속 최소 회전반경 ≈ 1.33m
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
 const SPEED_MID = 1.9;           // GO + CLUTCH
 const SPEED_CRAWL = 1.15;        // CLUTCH만 (≈ 4 km/h)
-const BALANCE_MIN_V = 0.70;      // 2.5 km/h — 이 아래로 떨어지면 균형이 흔들림
+const BALANCE_MIN_V = 0.55;      // 2.0 km/h — 이 아래로 떨어지면 균형이 흔들림 (v2: 완화)
 const START_LIMIT = 20;          // 출발 제한 20초
 const FIXED_DT = 1 / 120;
+
+// ---- v2 조향 곡선 (점진적·부드러운 핸들) ----
+// 작게 누르면(각도 작을 때) 아주 천천히, 깊게 누를수록 각속도가 붙는 ease-in 곡선.
+// 각속도(rad/s) = MIN + (MAX-MIN) * (|조향각|/MAX_STEER)^EXP
+const STEER_BTN_MIN = 0.50, STEER_BTN_MAX = 3.20, STEER_BTN_EXP = 1.30;     // ◀▶ 버튼: 풀락까지 약 0.78초
+const STEER_SLIDE_MIN = 0.90, STEER_SLIDE_MAX = 3.40, STEER_SLIDE_EXP = 1.15; // 슬라이드: 풀락까지 약 0.50초
+const STEER_RETURN_MIN = 0.75, STEER_RETURN_MAX = 3.00, STEER_RETURN_EXP = 1.10; // 손을 떼면 부드럽게 셀프 센터링(약 0.55초)
+
+// ---- v2 1인칭(운전자 눈) 카메라 ----
+const CAM_ORDER = ['chase', 'fpv', 'top'];
+const FPV_EYE = new THREE.Vector3(0, 1.82, -0.10);   // 바이크 로컬(lean) 좌표 — 헬멧 눈높이
+const FPV_PITCH_PORTRAIT = -0.42;                    // 약 -24° 내려다보며 핸들·계기판·노면이 함께 보이게
+const FPV_PITCH_LANDSCAPE = -0.34;                   // 약 -19.5°
+const FPV_FOV_PORTRAIT = 86;
+const FPV_FOV_LANDSCAPE = 74;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -20,7 +35,8 @@ export class Game {
     this.canvas = canvas;
     this.audio = audio;
     this.callbacks = callbacks;
-    this.input = { left: false, right: false, go: false, clutch: false };
+    this.input = { left: false, right: false, go: false, clutch: false, slide: 0 };
+    this.steerMode = 'button'; // 'button' | 'slide'
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -65,6 +81,7 @@ export class Game {
     this.camPos = new THREE.Vector3(-1.5, 7.5, 9.5);
     this.camLook = new THREE.Vector3(-5, 3.2, -40);
     this.camUp = new THREE.Vector3(0, 1, 0);
+    this._fpvPos = new THREE.Vector3();
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -113,14 +130,34 @@ export class Game {
     return this.guideVisible;
   }
 
+  setSteerMode(m) {
+    this.steerMode = m === 'slide' ? 'slide' : 'button';
+    this.input.slide = 0;
+    this.input.left = false;
+    this.input.right = false;
+    return this.steerMode;
+  }
+
   setCamMode(m) {
-    this.camMode = m;
+    this.camMode = CAM_ORDER.includes(m) ? m : 'chase';
     this.snapCamera = true;
+    this.applyCamVisibility();
   }
 
   toggleCam() {
-    this.setCamMode(this.camMode === 'chase' ? 'top' : 'chase');
+    // 3인칭 → 1인칭 → 탑뷰 → 3인칭
+    const i = CAM_ORDER.indexOf(this.camMode);
+    this.setCamMode(CAM_ORDER[(i + 1) % CAM_ORDER.length]);
     return this.camMode;
+  }
+
+  // 1인칭일 때는 응시자 머리·상체·팔을 숨겨 시야를 가리지 않게 한다(시작 화면에서는 그대로 표시)
+  applyCamVisibility() {
+    const o = this.bikeObj;
+    const fpv = this.camMode === 'fpv' && this.phase !== 'idle';
+    if (o.helmet) o.helmet.visible = !fpv;
+    if (o.upper) o.upper.visible = !fpv;
+    if (o.arms) o.arms.visible = !fpv;
   }
 
   goHome() {
@@ -129,10 +166,14 @@ export class Game {
     this.audio.stopEngine();
     this.resetCones();
     this.bike = this.makeBikeState(0, 0, 0);
+    this.input.slide = 0;
+    this.input.left = false;
+    this.input.right = false;
     this.run = null;
     this.scoreboard.draw(100);
     this.screenT = 0;
     this.placeBikeVisual(0);
+    this.applyCamVisibility();
   }
 
   startRun(mode) {
@@ -160,6 +201,7 @@ export class Game {
     this.scoreboard.draw(100, {});
     this.placeBikeVisual(0);
     this.snapCamera = true;
+    this.applyCamVisibility();
     this.audio.startEngine();
   }
 
@@ -257,15 +299,30 @@ export class Game {
     const inp = this.inputEnabled ? this.input : { left: false, right: false, go: false, clutch: false };
     const vPrev = b.v;
 
-    // 조향 (부드러운 점진 조향)
-    let sIn = 0;
-    if (inp.left) sIn += 1;
-    if (inp.right) sIn -= 1;
+    // 조향 (v2: 점진적 ease-in 곡선 + 부드러운 셀프 센터링)
     const speedK = clamp(b.v / SPEED_FAST, 0, 1);
     const maxSteer = MAX_STEER * (1 - 0.22 * speedK);
+    const slideMode = this.steerMode === 'slide';
+    let sIn;
+    if (slideMode) {
+      let sv = inp.slide || 0;
+      if (inp.left) sv += 1;
+      if (inp.right) sv -= 1;
+      sIn = clamp(sv, -1, 1);
+    } else {
+      sIn = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
+    }
     const steerTarget = sIn * maxSteer;
-    const steerRate = sIn !== 0 ? 8.4 : 10.5;
-    b.steer += (steerTarget - b.steer) * Math.min(1, dt * steerRate);
+    const dSteer = steerTarget - b.steer;
+    if (Math.abs(dSteer) > 1e-4) {
+      const prog = Math.min(1, Math.abs(b.steer) / MAX_STEER);
+      const centering = Math.abs(steerTarget) < 1e-4 || b.steer * steerTarget < 0;
+      let rate;
+      if (centering) rate = STEER_RETURN_MIN + (STEER_RETURN_MAX - STEER_RETURN_MIN) * Math.pow(prog, STEER_RETURN_EXP);
+      else if (slideMode) rate = STEER_SLIDE_MIN + (STEER_SLIDE_MAX - STEER_SLIDE_MIN) * Math.pow(prog, STEER_SLIDE_EXP);
+      else rate = STEER_BTN_MIN + (STEER_BTN_MAX - STEER_BTN_MIN) * Math.pow(prog, STEER_BTN_EXP);
+      b.steer += Math.sign(dSteer) * Math.min(Math.abs(dSteer), rate * dt);
+    }
 
     // 속도 (스로틀 / 반클러치)
     let target = 0;
@@ -300,10 +357,10 @@ export class Game {
         const crawling = b.v >= BALANCE_MIN_V;
         const clutchStable = inp.clutch && b.v >= 0.12;
         if (crawling || clutchStable) {
-          b.tilt = Math.max(0, b.tilt - dt * 1.9);
+          b.tilt = Math.max(0, b.tilt - dt * 2.6);
         } else {
-          const rate = (inp.clutch && b.v >= 0.12) ? 0.85 : 1.15;
-          b.tilt += dt * rate;
+          // v2: 저속 균형 완화 — 흔들림 증가 0.72/s (약 1.4초 여유), 2.0 km/h 이상이면 안정
+          b.tilt += dt * 0.72;
           if (b.tilt >= 1) this.footDown();
         }
       }
@@ -393,6 +450,7 @@ export class Game {
     o.yaw.rotation.y = b.phi + Math.PI;
     o.lean.rotation.z = -b.lean;
     o.steerGroup.rotation.y = b.steer * 0.92;
+    if (o.gauge) o.gauge.set(b.v * 3.6);
     const spin = (b.v * dt) / o.WHEEL_R;
     o.frontWheel.rotation.x += spin;
     o.rearWheel.rotation.x += spin;
@@ -446,7 +504,25 @@ export class Game {
     }
 
     const fx = -Math.sin(b.phi), fz = -Math.cos(b.phi); // 월드 전방
-    if (this.camMode === 'top') {
+    if (this.camMode === 'fpv') {
+      // 1인칭 — 운전자 헬멧 눈높이에서 전방 주시. 핸들·계기판·미러는 조향을 따라 함께 회전.
+      this.bikeObj.yaw.updateMatrixWorld(true);
+      this._fpvPos.copy(FPV_EYE);
+      this.bikeObj.lean.localToWorld(this._fpvPos);
+      cam.position.copy(this._fpvPos);
+      cam.rotation.order = 'YXZ';
+      cam.rotation.set(
+        this.isPortrait ? FPV_PITCH_PORTRAIT : FPV_PITCH_LANDSCAPE,
+        b.phi + b.steer * 0.16,
+        b.lean * 0.38
+      );
+      cam.fov = this.isPortrait ? FPV_FOV_PORTRAIT : FPV_FOV_LANDSCAPE;
+      cam.updateProjectionMatrix();
+      this.snapCamera = false;
+      return;
+    }
+    if (this.camMode === 'top') { // 탑뷰(연습)
+      cam.rotation.order = 'XYZ';
       const ahead = 1.2;
       const tx = bx + fx * ahead, tz = bz + fz * ahead;
       const h = this.isPortrait ? 17 : 12.5;
@@ -459,6 +535,7 @@ export class Game {
       cam.up.copy(this.camUp);
       cam.lookAt(this.camLook);
     } else {
+      cam.rotation.order = 'XYZ';
       const dist = this.isPortrait ? 5.2 : 6.0;
       const hgt = this.isPortrait ? 2.75 : 2.55;
       const desired = new THREE.Vector3(bx - fx * dist, b.y + hgt, bz - fz * dist);
@@ -535,6 +612,10 @@ export class Game {
         d: this.bike.d,
         camMode: this.camMode,
         guide: this.guideVisible,
+        steer: this.bike.steer,
+        steerMax: MAX_STEER,
+        steerMode: this.steerMode,
+        slide: this.input.slide || 0,
       });
     }
   }

@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./css/style.css?v=15">
+<link rel="stylesheet" href="./css/style.css?v=16">
 <script type="importmap">
 {
   "imports": {
@@ -71,12 +71,29 @@
   <!-- ===== 조종 버튼 ===== -->
   <div id="controls">
     <div class="ctl-left">
-      <button id="btn-left" class="pad steer" aria-label="왼쪽 조향">
-        <svg viewBox="0 0 24 24"><path d="M15.5 4.5 8 12l7.5 7.5"/></svg>
-      </button>
-      <button id="btn-right" class="pad steer" aria-label="오른쪽 조향">
-        <svg viewBox="0 0 24 24"><path d="M8.5 4.5 16 12l-7.5 7.5"/></svg>
-      </button>
+      <div id="steer-buttons" class="steer-buttons">
+        <button id="btn-left" class="pad steer" aria-label="왼쪽 조향">
+          <svg viewBox="0 0 24 24"><path d="M15.5 4.5 8 12l7.5 7.5"/></svg>
+        </button>
+        <button id="btn-right" class="pad steer" aria-label="오른쪽 조향">
+          <svg viewBox="0 0 24 24"><path d="M8.5 4.5 16 12l-7.5 7.5"/></svg>
+        </button>
+      </div>
+      <div id="steer-slider" class="steer-slider" role="slider" aria-label="핸들 좌우 조향 슬라이더" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="정면">
+        <div class="ss-readout">
+          <span class="ss-arrow ss-l">◀</span>
+          <b id="ss-deg">0°</b>
+          <span class="ss-arrow ss-r">▶</span>
+        </div>
+        <div class="ss-track" id="ss-track">
+          <span class="ss-mid"></span>
+          <span class="ss-tick ss-t1"></span>
+          <span class="ss-tick ss-t2"></span>
+          <div class="ss-fill" id="ss-fill"></div>
+          <div class="ss-knob" id="ss-knob"><i></i><i></i></div>
+        </div>
+        <div class="ss-hint">누른 채 좌우로 밀어 핸들 조향</div>
+      </div>
     </div>
     <div class="ctl-right">
       <button id="btn-clutch" class="pad clutch" aria-label="반클러치 천천히">
@@ -100,6 +117,13 @@
     </div>
 
     <div class="start-panel">
+      <div class="start-opt">
+        <label class="nick-field">
+          <span class="nick-tag">닉네임</span>
+          <input id="start-nick" class="nick-input" type="text" maxlength="12" placeholder="예: 바즐모라이더" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+        </label>
+        <button id="btn-start-board" class="mini board-btn" type="button">🏆 순위표 TOP 100</button>
+      </div>
       <button id="btn-full" class="btn-full">
         <span class="bf-main">전체 시험 시작</span>
         <span class="bf-sub">4코스 연속 · 굴절 → 곡선 → 좁은길 → 연속진로전환</span>
@@ -130,10 +154,17 @@
           <span class="cc-best">기록 없음</span>
         </button>
       </div>
-      <div class="start-foot">
-        <span class="keys pc-only"><kbd>A</kbd><kbd>D</kbd> 또는 <kbd>←</kbd><kbd>→</kbd> 조향 · <kbd>W</kbd>/<kbd>Space</kbd> GO · <kbd>S</kbd>/<kbd>Shift</kbd> 반클러치 · <kbd>C</kbd> 시점 · <kbd>G</kbd> 주행선</span>
-        <span class="keys touch-only">왼쪽 <b>◀ ▶</b> 조향 · 오른쪽 <b>CLUTCH</b>(천천히) / <b>GO</b>(스로틀)</span>
+      <div class="start-opt">
+        <div class="steer-seg" data-steer-seg role="group" aria-label="조작 방식">
+          <span class="seg-label">조작</span>
+          <button type="button" class="seg-btn" data-steer="button">버튼 ◀▶</button>
+          <button type="button" class="seg-btn" data-steer="slide">슬라이드 ↔</button>
+        </div>
         <button class="sound-btn mini" aria-label="소리 켜기/끄기"><span class="sb-label">소리 켜짐</span></button>
+      </div>
+      <div class="start-foot">
+        <span class="keys pc-only"><kbd>A</kbd><kbd>D</kbd> 또는 <kbd>←</kbd><kbd>→</kbd> 조향 · <kbd>W</kbd>/<kbd>Space</kbd> GO · <kbd>S</kbd>/<kbd>Shift</kbd> 반클러치 · <kbd>C</kbd> 시점(3인칭→1인칭→탑뷰) · <kbd>G</kbd> 주행선</span>
+        <span class="keys touch-only" id="touch-hint">왼쪽 <b>◀ ▶</b> 조향 · 오른쪽 <b>CLUTCH</b>(천천히) / <b>GO</b>(스로틀)</span>
       </div>
     </div>
   </section>
@@ -143,6 +174,13 @@
     <div class="card">
       <div class="card-kicker">PAUSED</div>
       <h2 class="card-title">일시정지</h2>
+      <div class="card-opt">
+        <div class="steer-seg" data-steer-seg role="group" aria-label="조작 방식">
+          <span class="seg-label">조작</span>
+          <button type="button" class="seg-btn" data-steer="button">버튼 ◀▶</button>
+          <button type="button" class="seg-btn" data-steer="slide">슬라이드 ↔</button>
+        </div>
+      </div>
       <div class="card-actions">
         <button id="btn-resume" class="btn-primary">계속하기</button>
         <button id="btn-restart" class="btn-ghost">처음부터 다시</button>
@@ -171,6 +209,13 @@
       <div class="res-sec-title">감점 내역</div>
       <ul id="res-list" class="res-list"></ul>
       <div class="res-tip"><b>공식 팁</b> <span id="res-tip"></span></div>
+      <div class="res-lb" id="res-lb">
+        <div class="res-lb-head"><b>🏆 명예의 전당</b> <span id="res-lb-state">닉네임을 넣고 순위를 등록해 보세요</span></div>
+        <div class="res-lb-row">
+          <input id="res-nick" class="nick-input" type="text" maxlength="12" placeholder="닉네임 (최대 12자)" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+          <button id="btn-lb-reg" class="btn-primary small" type="button">순위 등록</button>
+        </div>
+      </div>
       <div class="share-box">
         <textarea id="share-text" class="share-text" readonly rows="3" spellcheck="false" aria-label="공유 문구"></textarea>
         <button id="btn-share" class="btn-ghost small">공유 문구 복사</button>
@@ -178,7 +223,35 @@
       <div class="card-actions">
         <button id="btn-retry" class="btn-primary">다시 연습</button>
         <button id="btn-try-full" class="btn-ghost">전체 시험 도전</button>
+        <button id="btn-res-board" class="btn-ghost">🏆 순위표 보기 (TOP 100)</button>
         <button id="btn-go-home" class="btn-ghost">코스 선택</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 명예의 전당 (순위표) ===== -->
+  <section id="screen-board" class="screen overlay">
+    <div class="card board-card">
+      <div class="board-head">
+        <div>
+          <div class="card-kicker">HALL OF FAME</div>
+          <h2 class="card-title">🏆 명예의 전당 <em>TOP 100</em></h2>
+        </div>
+        <button id="btn-board-x" class="board-close" type="button" aria-label="순위표 닫기">✕</button>
+      </div>
+      <div class="lb-tabs" id="lb-tabs" role="tablist" aria-label="코스 선택">
+        <button class="lb-tab active" type="button" data-course="full" role="tab">전체 시험</button>
+        <button class="lb-tab" type="button" data-course="guljeol" role="tab">① 굴절</button>
+        <button class="lb-tab" type="button" data-course="gokseon" role="tab">② 곡선</button>
+        <button class="lb-tab" type="button" data-course="jopbeun" role="tab">③ 좁은길</button>
+        <button class="lb-tab" type="button" data-course="slalom" role="tab">④ 연속진로전환</button>
+      </div>
+      <div id="lb-myrank" class="lb-myrank hidden"></div>
+      <div class="lb-head-row"><span class="c-rank">#</span><span class="c-nick">닉네임</span><span class="c-score">점수</span><span class="c-time">시간</span><span class="c-date">날짜</span></div>
+      <div id="lb-list" class="lb-list" role="list"></div>
+      <div id="lb-note" class="lb-note"></div>
+      <div class="card-actions">
+        <button id="btn-board-close" class="btn-primary" type="button">닫기</button>
       </div>
     </div>
   </section>
@@ -186,6 +259,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="error-box" class="error-box" hidden></div>
 </div>
-<script type="module" src="./js/main.js?v=15"></script>
+<script type="module" src="./js/main.js?v=16"></script>
 </body>
 </html>
