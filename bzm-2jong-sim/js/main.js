@@ -1,7 +1,7 @@
 // 바즐모 2종소형 기능시험 연습장 — UI · 입력 · 기록 · 공유
-import { SoundEngine } from './audio.js?v=10';
-import { Game } from './game.js?v=10';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=10';
+import { SoundEngine } from './audio.js?v=11';
+import { Game } from './game.js?v=11';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=11';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';

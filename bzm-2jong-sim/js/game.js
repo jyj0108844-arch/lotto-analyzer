@@ -1,8 +1,8 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=10';
-import { buildWorld, createBike } from './entities.js?v=10';
-import { makeScoreboardDisplay } from './textures.js?v=10';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=11';
+import { buildWorld, createBike } from './entities.js?v=11';
+import { makeScoreboardDisplay } from './textures.js?v=11';
 
 const MAX_STEER = 0.88;          // 최대 조향각(rad) ≈ 50° → 저속 최소 회전반경 ≈ 1.33m
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
@@ -331,8 +331,8 @@ export class Game {
       } else {
         const fx = b.x - WHEELBASE * Math.sin(b.phi);
         const fd = b.d + WHEELBASE * Math.cos(b.phi);
-        // 바퀴 폭 절반(약 5cm)은 선에 닿아도 안쪽으로 보정
-        const tol = 0.05;
+        // 바퀴 폭 절반(약 6cm)은 선에 닿아도 안쪽으로 보정
+        const tol = 0.06;
         const inF = c.contains(fx, fd, tol);
         const inR = c.contains(b.x, b.d, tol);
         if (!inF || !inR) {
