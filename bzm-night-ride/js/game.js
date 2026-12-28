@@ -15,7 +15,7 @@ import {
   makeBackTexture,
   makeRailTexture,
   makeNeonTexture,
-} from './textures.js?v=4';
+} from './textures.js?v=5';
 import {
   createBike,
   createCar,
@@ -25,7 +25,7 @@ import {
   createBuilding,
   createGantry,
   createNeonSignMaterial,
-} from './entities.js?v=4';
+} from './entities.js?v=5';
 
 const STEP = 1 / 60;
 const LANES = [-3, 0, 3];
@@ -144,10 +144,10 @@ export class Game {
       map: this.roadMap,
       roughnessMap: this.roadRough,
       roughness: 1.0,
-      metalness: 0.55,
+      metalness: 0.5,
       clearcoat: 0.7,
       clearcoatRoughness: 0.16,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.1,
     });
     const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, 420), roadMat);
     road.rotation.x = -Math.PI / 2;

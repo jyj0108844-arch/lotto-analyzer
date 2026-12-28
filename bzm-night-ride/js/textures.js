@@ -318,7 +318,7 @@ export function makeEnvironmentTexture() {
   ctx.fillRect(0, 0, w, h);
 
   ctx.globalCompositeOperation = 'lighter';
-  const palettes = ['#22d3ee', '#22d3ee', '#ffcc88', '#8fb8ff', '#ffb066', '#22d3ee', '#ffd9a0', '#c92a4a'];
+  const palettes = ['#22d3ee', '#22d3ee', '#8fb8ff', '#ffd9a0', '#ffcc88', '#22d3ee', '#8fb8ff', '#7fd8e8'];
   for (let i = 0; i < 26; i++) {
     const x = Math.random() * w;
     const y = (0.445 + Math.random() * 0.085) * h;
@@ -344,7 +344,7 @@ export function makeEnvironmentTexture() {
   for (let i = 0; i < 180; i++) {
     const x = Math.random() * w;
     const y = (0.47 + Math.random() * 0.06) * h;
-    const cols = ['#fff2d8', '#8fe9ff', '#ff5c78', '#ffd9a0'];
+    const cols = ['#fff2d8', '#8fe9ff', '#ffd9a0', '#bfe4ff'];
     ctx.fillStyle = cols[Math.floor(Math.random() * cols.length)];
     ctx.fillRect(x, y, 3 + Math.random() * 12, 1.6);
   }
