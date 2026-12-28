@@ -179,16 +179,16 @@ function buildGuide() {
   const pts = [];
   const P = (x, d) => pts.push({ x, d });
 
-  // 굴절: 오른쪽(x=0.45)으로 붙어 직진 → 왼쪽 90° (r=1.5) → 직각 통로 → 오른쪽 90° (r=1.2) → 탈출
-  const gTurn1C = { x: 0.45 - 1.5, d: 9.398 };      // (-1.05, 9.398)
-  const gTurn2C = { x: -5.6, d: 10.898 + 1.2 };     // (-5.6, 12.098)
+  // 굴절: 오른쪽(x=0.45)으로 붙어 직진 → 왼쪽 90° (r=1.4) → 직각 통로 → 오른쪽 90° (r=1.8) → 탈출
+  // 계산 근거: 앞바퀴 쓸기 한계 d≤11.45(1차)·x≥-7.48(2차), 안쪽 모퉁이 여유 0.27m
+  const gTurn1C = { x: 0.45 - 1.4, d: 9.47 };       // (-0.95, 9.47)
+  const gTurn2C = { x: -5.2, d: 10.87 + 1.8 };      // (-5.2, 12.67)
   P(0.45, 2.5);
   P(0.45, gTurn1C.d);
-  arcPts(gTurn1C.x, gTurn1C.d, 1.5, 0, Math.PI / 2, +1, 14).forEach((p) => P(p.x, p.d));
-  P(-5.6, 10.898);
-  arcPts(gTurn2C.x, gTurn2C.d, 1.2, Math.PI / 2, 0, -1, 14).forEach((p) => P(p.x, p.d));
-  P(-6.86, 12.5);
-  P(-6.95, 19.8);
+  arcPts(gTurn1C.x, gTurn1C.d, 1.4, 0, Math.PI / 2, +1, 14).forEach((p) => P(p.x, p.d));
+  P(-5.2, 10.87);
+  arcPts(gTurn2C.x, gTurn2C.d, 1.8, Math.PI / 2, 0, -1, 14).forEach((p) => P(p.x, p.d));
+  P(-7.0, 19.8);
   P(-7.0, 23.0);
 
   // 곡선: 중심선을 따라 S자
