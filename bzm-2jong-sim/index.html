@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./css/style.css?v=18">
+<link rel="stylesheet" href="./css/style.css?v=20">
 <script type="importmap">
 {
   "imports": {
@@ -122,7 +122,10 @@
           <span class="nick-tag">닉네임</span>
           <input id="start-nick" class="nick-input" type="text" maxlength="12" placeholder="예: 바즐모라이더" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
         </label>
-        <button id="btn-start-board" class="mini board-btn" type="button">🏆 순위표 TOP 100</button>
+        <div class="start-util">
+          <button id="btn-start-guide" class="mini guide-btn" type="button">? 사용법</button>
+          <button id="btn-start-board" class="mini board-btn" type="button">🏆 순위표 TOP 100</button>
+        </div>
       </div>
       <button id="btn-full" class="btn-full">
         <span class="bf-main">전체 시험 시작</span>
@@ -185,6 +188,7 @@
         <button id="btn-resume" class="btn-primary">계속하기</button>
         <button id="btn-restart" class="btn-ghost">처음부터 다시</button>
         <button id="btn-pause-home" class="btn-ghost">코스 선택으로</button>
+        <button id="btn-pause-guide" class="btn-ghost guide-pause-btn" type="button">? 사용법</button>
         <button class="btn-ghost sound-btn" aria-label="소리 켜기/끄기"><span class="sb-label">소리 켜짐</span></button>
       </div>
     </div>
@@ -256,9 +260,89 @@
     </div>
   </section>
 
+  <!-- ===== 사용법 ===== -->
+  <section id="screen-guide" class="screen overlay" aria-label="사용법">
+    <div class="card guide-card" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+      <div class="board-head guide-head">
+        <div>
+          <div class="card-kicker">HOW TO PLAY</div>
+          <h2 class="card-title" id="guide-title">📖 사용법</h2>
+        </div>
+        <button id="btn-guide-x" class="board-close" type="button" aria-label="사용법 닫기">✕</button>
+      </div>
+
+      <div class="guide-body">
+        <!-- ① 조작법 -->
+        <div class="g-card">
+          <div class="g-title"><span class="g-num">1</span> 조작법 — 이것만 알면 돼요!</div>
+          <div class="g-row">
+            <span class="g-demo g-pad go"><b>GO</b><small>출발·가속</small></span>
+            <div class="g-text"><b class="em-orange">GO (주황)</b> — 누르면 출발! 누르는 동안 점점 빨라져요.</div>
+          </div>
+          <div class="g-row">
+            <span class="g-demo g-pad clutch"><b>CLUTCH</b><small>반클러치</small></span>
+            <div class="g-text"><b class="em-blue">CLUTCH (파랑)</b> — 누르면 <b>반클러치</b>. 천천히·안전하게 가요. <b>굴절·좁은길은 꼭!</b></div>
+          </div>
+          <div class="g-row">
+            <span class="g-demo g-steer"><span>◀</span><span>▶</span></span>
+            <div class="g-text"><b>핸들 (왼쪽)</b> — <b>버튼 ◀▶</b>은 꾹 누르고, <b>슬라이드 ↔</b>는 누른 채 좌우로 밀어요.</div>
+          </div>
+          <div class="g-pcrow">
+            <span class="g-pctag">PC 키보드</span>
+            <div class="g-keys"><kbd>W</kbd><kbd>↑</kbd><kbd>Space</kbd> 가속 · <kbd>S</kbd><kbd>↓</kbd><kbd>Shift</kbd> 반클러치 · <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 핸들 · <kbd>C</kbd> 시점</div>
+          </div>
+          <div class="g-note">조작 방식(버튼 ↔ 슬라이드)은 <b>시작 화면·일시정지</b>에서 언제든 바꿀 수 있어요.</div>
+        </div>
+
+        <!-- ② 화면 시점 -->
+        <div class="g-card">
+          <div class="g-title"><span class="g-num">2</span> 화면 시점 바꾸기</div>
+          <div class="g-cams">
+            <span class="g-cam">뒤에서 <b>3인칭</b></span><i>→</i>
+            <span class="g-cam">내 눈으로 <b>1인칭</b></span><i>→</i>
+            <span class="g-cam">위에서 <b>탑뷰</b></span>
+          </div>
+          <div class="g-text">화면 오른쪽 위 <b>눈 모양 버튼</b>이나 <kbd>C</kbd> 키를 누를 때마다 바뀌어요.<br>1인칭은 운전자 눈으로 앞을 보고, 탑뷰는 위에서 바퀴와 선을 봐요.</div>
+          <div class="g-tip"><b>💡 주행선 ON/OFF</b> — 길을 따라 노란 점선이 보여요. <b>ON</b>이면 점선을 따라가기만 하면 돼요! (<kbd>G</kbd> 키 또는 화면 버튼)</div>
+        </div>
+
+        <!-- ③ 공식 4코스 & 합격 기준 -->
+        <div class="g-card g-courses">
+          <div class="g-title"><span class="g-num">3</span> 공식 4코스 &amp; 합격 기준</div>
+          <div class="g-courses-grid">
+            <div class="g-course"><span class="g-cno">①</span><div><b>굴절코스</b><small>직각으로 두 번</small></div></div>
+            <div class="g-course"><span class="g-cno">②</span><div><b>곡선코스</b><small>S자 길</small></div></div>
+            <div class="g-course"><span class="g-cno">③</span><div><b>좁은길코스</b><small>15m 좁은 판</small></div></div>
+            <div class="g-course"><span class="g-cno">④</span><div><b>연속진로전환</b><small>콘 5개 지그재그</small></div></div>
+          </div>
+          <div class="g-score-row">
+            <span class="g-score-chip start">100점</span>
+            <span class="g-arrow">→</span>
+            <span class="g-score-chip minus">실수하면 -10점</span>
+            <span class="g-arrow">→</span>
+            <span class="g-score-chip pass">90점 이상 합격!</span>
+          </div>
+          <div class="g-small">실수: <b>선 밟기 · 발 땅 닿기 · 콘 접촉 · 경로 이탈</b> — 한 번까지는 괜찮아요!</div>
+        </div>
+
+        <!-- ④ 명예의 전당 -->
+        <div class="g-card">
+          <div class="g-title"><span class="g-num">4</span> 명예의 전당 🏆 TOP 100</div>
+          <div class="g-row">
+            <span class="g-demo g-trophy">🏆</span>
+            <div class="g-text">닉네임을 넣고 <b>완주</b>하면 자동으로 올라가요.<br><b>점수가 높은 순</b> → 같으면 <b>빠른 시간 순</b>! 실격은 안 올라가요.</div>
+          </div>
+        </div>
+      </div>
+
+      <button id="btn-guide-close" class="btn-primary guide-ok" type="button">확인 · 연습하러 가기</button>
+    </div>
+  </section>
+
+  <div id="pa-banner" class="pa-banner" role="status" aria-live="polite"><span class="pa-ico">📢</span><span class="pa-text"></span></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="error-box" class="error-box" hidden></div>
 </div>
-<script type="module" src="./js/main.js?v=18"></script>
+<script type="module" src="./js/main.js?v=20"></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=18';
-import { buildWorld, createBike } from './entities.js?v=18';
-import { makeScoreboardDisplay } from './textures.js?v=18';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=20';
+import { buildWorld, createBike } from './entities.js?v=20';
+import { makeScoreboardDisplay } from './textures.js?v=20';
 
 const MAX_STEER = 0.88;          // 최대 조향각(rad) ≈ 50° → 저속 최소 회전반경 ≈ 1.33m
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
@@ -21,9 +21,9 @@ const STEER_RETURN_MIN = 0.75, STEER_RETURN_MAX = 3.00, STEER_RETURN_EXP = 1.10;
 
 // ---- v2 1인칭(운전자 눈) 카메라 ----
 const CAM_ORDER = ['chase', 'fpv', 'top'];
-const FPV_EYE = new THREE.Vector3(0, 1.86, -0.20);   // 바이크 로컬(lean) 좌표 — 헬멧 눈높이
-const FPV_PITCH_PORTRAIT = -0.42;                    // 약 -24° 내려다보며 핸들·계기판·노면이 함께 보이게
-const FPV_PITCH_LANDSCAPE = -0.36;                   // 약 -20.5°
+const FPV_EYE = new THREE.Vector3(0, 1.56, -0.48);   // 아퀼라 크루저 착석 자세의 운전자 눈높이
+const FPV_PITCH_PORTRAIT = -0.31;                    // 내려다보며 핸들·라운드 계기판·탱크가 함께 보이게
+const FPV_PITCH_LANDSCAPE = -0.26;
 const FPV_FOV_PORTRAIT = 88;
 const FPV_FOV_LANDSCAPE = 76;
 
@@ -43,14 +43,17 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(0xd8eafb, 130, 460);
+    this.scene.fog = new THREE.Fog(0xcfe2f4, 135, 520);
 
     this.camera = new THREE.PerspectiveCamera(56, 1, 0.1, 900);
     this.camera.position.set(-1, 7.5, 9.5);
+
+    // v3: 프로시저럴 스카이/그라운드 환경맵 (PMREM) — 크롬·유리·페인트에 실제 반사
+    try { this.setupEnvironment(); } catch (e) { /* env optional */ }
 
     this.scoreboard = makeScoreboardDisplay();
     this.world = buildWorld(this.scene, this.scoreboard);
@@ -95,6 +98,44 @@ export class Game {
 
   makeBikeState(x, d, phi) {
     return { x, d, phi, v: 0, steer: 0, tilt: 0, wobblePhase: 0, lean: 0, y: 0 };
+  }
+
+  // ---------- v3: PMREM 환경맵 ----------
+  setupEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const env = new THREE.Scene();
+    const geo = new THREE.SphereGeometry(60, 32, 16);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const topC = new THREE.Color(0.30, 0.58, 1.12);
+    const horC = new THREE.Color(1.12, 1.10, 1.0);
+    const gndC = new THREE.Color(0.27, 0.28, 0.30);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i) / 60;
+      if (y >= 0) c.copy(horC).lerp(topC, Math.min(1, y * 1.35));
+      else c.copy(horC).lerp(gndC, Math.min(1, -y * 3.0));
+      colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    env.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+    // 태양 (HDR 광원)
+    const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(13, 11.5, 8.5) }));
+    sunMesh.position.set(15, 30, 17).normalize().multiplyScalar(42);
+    env.add(sunMesh);
+    // 반대편 필 라이트
+    const fill = new THREE.Mesh(new THREE.SphereGeometry(3.5, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.4, 3.8) }));
+    fill.position.set(-24, 18, -22);
+    env.add(fill);
+    const rt = pmrem.fromScene(env, 0.03);
+    this.scene.environment = rt.texture;
+    this.scene.environmentIntensity = 0.85;
+    pmrem.dispose();
+    geo.dispose();
+  }
+
+  react(kind) {
+    if (this.world && this.world.react) this.world.react(kind);
   }
 
   // ---------- 크기 ----------
@@ -477,6 +518,8 @@ export class Game {
     sun.position.set(b.x + this.world.SUN_OFFSET.x, this.world.SUN_OFFSET.y, -b.d + this.world.SUN_OFFSET.z);
     sun.target.position.set(b.x, 0, -b.d);
     sun.target.updateMatrixWorld();
+    // v3: 접지 그림자 블롭 추적
+    if (this.world.contactShadow) this.world.contactShadow.position.set(b.x, 0.016, -b.d);
   }
 
   updateCamera(dt) {
@@ -488,12 +531,12 @@ export class Game {
     const kLook = 1 - Math.exp(-dt * 8.0);
 
     if (this.phase === 'idle') {
-      // 시작 화면: 기능시험장을 바라보는 시네마틱 (바이크·건물·전광판이 함께 보이게)
-      const px = (this.isPortrait ? 1.2 : 0.9) + Math.sin(t * 0.22) * 0.8;
-      const py = this.isPortrait ? 2.6 : 3.9;
-      const pz = this.isPortrait ? 16.0 : 14.0;
+      // 시작 화면: 기능시험장을 바라보는 시네마틱 (야드 안쪽 — 바이크·건물·전광판·대기석이 함께 보이게)
+      const px = (this.isPortrait ? 2.3 : 1.2) + Math.sin(t * 0.22) * 0.6;
+      const py = this.isPortrait ? 2.35 : 3.6;
+      const pz = this.isPortrait ? 11.6 : 11.5;
       this.camPos.lerp(new THREE.Vector3(px, py, pz), 1 - Math.exp(-dt * 2.5));
-      this.camLook.lerp(new THREE.Vector3(-1.6, this.isPortrait ? 0.2 : 2.1, -30), 1 - Math.exp(-dt * 2.5));
+      this.camLook.lerp(new THREE.Vector3(this.isPortrait ? 0.9 : -0.8, this.isPortrait ? -1.2 : 1.2, this.isPortrait ? -20 : -30), 1 - Math.exp(-dt * 2.5));
       this.camUp.set(0, 1, 0);
       cam.fov = this.isPortrait ? 68 : 58;
       cam.updateProjectionMatrix();
@@ -548,7 +591,7 @@ export class Game {
         this.camLook.lerp(look, kLook);
       }
       this.camUp.set(0, 1, 0);
-      cam.fov = this.isPortrait ? 62 : 55;
+      cam.fov = this.isPortrait ? 74 : 56;
       cam.updateProjectionMatrix();
       cam.position.copy(this.camPos);
       cam.up.copy(this.camUp);
@@ -593,6 +636,7 @@ export class Game {
     }
 
     this.placeBikeVisual(this.phase === 'paused' ? 0 : dt);
+    if (this.world.update) this.world.update(dt, { t: this.clockT, bx: this.bike.x, bd: this.bike.d, phase: this.phase, camMode: this.camMode });
     this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
 

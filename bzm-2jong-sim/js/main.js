@@ -1,8 +1,8 @@
 // 바즐모 2종소형 기능시험 연습장 v2 — UI · 입력 · 기록 · 공유 · 명예의 전당
-import { SoundEngine } from './audio.js?v=18';
-import { Game } from './game.js?v=18';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=18';
-import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=18';
+import { SoundEngine } from './audio.js?v=20';
+import { Game } from './game.js?v=20';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=20';
+import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=20';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -60,6 +60,7 @@ let flashTimer = 0;
 let lastFrame = { score: -1, speed: -1, time: '', course: '@', tilt: -1, cd: -1, deg: null };
 let boardTab = 'full';
 let boardReturn = 'start';
+let guideReturn = 'start';
 let lastResult = null;
 let lastEntryId = null;
 
@@ -162,11 +163,14 @@ function beginRun(m) {
   $('hud-score-val').textContent = '100';
   $('hud-score-val').classList.remove('low');
   hideToast();
+  hidePA();
   setScreen('play');
   game.startRun(m);
   updateCamLabel();
   updateGuideLabel();
   applySteerMode(steerMode, false);
+  // v3: 시험 시작 안내방송
+  showPA('응시자, 안전 확인 후 출발하세요.', { say: '응시자, 안전 확인 후 출발하세요.', dur: 2400, chime: true });
 }
 
 function onStart() {
@@ -204,6 +208,12 @@ function onFrame(f) {
       const c = COURSE_BY_ID[cid];
       badge.querySelector('.badge-icon').textContent = c.icon;
       badge.querySelector('.badge-name').textContent = c.name;
+      // v3: 코스 진입 안내방송
+      const pa = PA_COURSE[cid];
+      if (pa && screen === 'play' && f.phase === 'run') {
+        showPA(pa.text, { say: pa.say, dur: 1800 });
+        audio.paTick();
+      }
     } else {
       badge.querySelector('.badge-icon').textContent = '·';
       badge.querySelector('.badge-name').textContent = '연결 구간';
@@ -259,10 +269,43 @@ function onAutoPause() {
   if (screen === 'play') openPause();
 }
 
+// ---------- v3: 시험장 안내방송(PA) 배너 ----------
+const PA_COURSE = {
+  guljeol: { text: '① 굴절코스 진입', say: '굴절코스' },
+  gokseon: { text: '② 곡선코스 진입', say: '곡선코스' },
+  jopbeun: { text: '③ 좁은길코스 진입', say: '좁은길코스' },
+  slalom: { text: '④ 연속진로전환코스 진입', say: '연속진로전환코스' },
+};
+const PENALTY_LABEL = {
+  '검지선 접촉': '검지선 접촉',
+  '발 땅에 닿음': '발 착지',
+  '콘 접촉': '라바콘 접촉',
+  '좁은길 이탈': '경로 이탈',
+};
+let paHideTimer = 0, paNextTimer = 0;
+function showPA(text, { say = null, dur = 2200, chime = false } = {}) {
+  const el = $('pa-banner');
+  if (!el) return;
+  const t = el.querySelector('.pa-text');
+  if (t) t.textContent = text;
+  el.classList.add('show');
+  clearTimeout(paHideTimer);
+  paHideTimer = setTimeout(() => el.classList.remove('show'), dur);
+  if (chime) audio.paChime();
+  if (say !== null && say !== undefined) audio.speak(say);
+}
+function hidePA() {
+  clearTimeout(paHideTimer);
+  clearTimeout(paNextTimer);
+  const el = $('pa-banner');
+  if (el) el.classList.remove('show');
+}
+
 // ---------- 감점 토스트 ----------
 function onPenalty(p) {
   const el = $('toast');
-  el.innerHTML = `<b>-10점</b> <span>${escapeHtml(p.reason)}</span>`;
+  const label = PENALTY_LABEL[p.reason] || p.reason;
+  el.innerHTML = `<b>감점 -10점</b> <span>· ${escapeHtml(label)}</span>`;
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
@@ -276,6 +319,7 @@ function onPenalty(p) {
   if (navigator.vibrate) {
     try { navigator.vibrate(60); } catch (e) { /* ignore */ }
   }
+  if (game && game.react) game.react('penalty');
 }
 
 function hideToast() {
@@ -400,6 +444,15 @@ function onFinish(result) {
 
   setScreen('result');
   renderBest();
+
+  // v3: 종료선 통과 → 합격/불합격 안내방송
+  hidePA();
+  showPA('종료선 통과 · 정차하세요', { say: '종료선 통과. 정차하세요.', dur: 1900 });
+  const finishMsg = result.dq
+    ? '실격입니다. 안전하게 정차 후 하차하세요.'
+    : (result.pass ? '축하합니다. 합격입니다!' : '불합격입니다. 안전하게 정차 후 하차하세요.');
+  paNextTimer = setTimeout(() => showPA(finishMsg, { say: finishMsg, dur: 2800 }), 1950);
+  if (game && game.react) game.react(result.dq ? 'fail' : (result.pass ? 'pass' : 'fail'));
 }
 
 function buildShare(result, penaltyDesc) {
@@ -420,6 +473,7 @@ $('btn-try-full').addEventListener('click', () => { audio.unlock(); audio.uiClic
 
 function goHome() {
   game.goHome();
+  hidePA();
   renderBest();
   setScreen('start');
 }
@@ -620,6 +674,24 @@ function renderBoard() {
 
 lb.subscribe(() => { if (screen === 'board') renderBoard(); });
 
+// ---------- v19: 사용법 모달 ----------
+function openGuide(returnTo) {
+  guideReturn = returnTo === 'pause' ? 'pause' : 'start';
+  setScreen('guide');
+  const body = document.querySelector('#screen-guide .guide-body');
+  if (body) body.scrollTop = 0;
+}
+function closeGuide() {
+  audio.uiClick();
+  setScreen(guideReturn === 'pause' ? 'pause' : 'start');
+  if (screen === 'start') renderBest();
+}
+if ($('btn-start-guide')) $('btn-start-guide').addEventListener('click', () => { audio.unlock(); audio.uiClick(); openGuide('start'); });
+if ($('btn-pause-guide')) $('btn-pause-guide').addEventListener('click', () => { audio.uiClick(); openGuide('pause'); });
+if ($('btn-guide-x')) $('btn-guide-x').addEventListener('click', closeGuide);
+if ($('btn-guide-close')) $('btn-guide-close').addEventListener('click', closeGuide);
+if ($('screen-guide')) $('screen-guide').addEventListener('click', (e) => { if (e.target === $('screen-guide')) closeGuide(); });
+
 // ---------- 일시정지 ----------
 function openPause() {
   game.pause();
@@ -771,6 +843,7 @@ window.addEventListener('keydown', (e) => {
     if (screen === 'play') openPause();
     else if (screen === 'pause') { game.resume(); setScreen('play'); }
     else if (screen === 'board') closeBoard();
+    else if (screen === 'guide' && e.key === 'Escape') closeGuide();
   } else if (e.key === 'Enter' && screen === 'start') {
     audio.unlock();
     beginRun('full');
@@ -807,6 +880,8 @@ window.__bzm2jong = {
   guide: GUIDE_POINTS,
   courses: COURSES,
   setSteerMode(m) { applySteerMode(m, true); return steerMode; },
+  openGuide,
+  closeGuide,
   state() {
     const g = game;
     return {

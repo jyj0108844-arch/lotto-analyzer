@@ -139,6 +139,18 @@ export class SoundEngine {
     this.speak('출발하세요.');
   }
 
+  // v3: 시험장 안내방송 차임 (딩동)
+  paChime() {
+    this.tone(880, 0.18, { type: 'sine', gain: 0.14 });
+    this.tone(659.25, 0.34, { type: 'sine', gain: 0.14, when: 0.20 });
+  }
+
+  // v3: 코스 진입 안내음
+  paTick() {
+    this.tone(988, 0.09, { type: 'triangle', gain: 0.10 });
+    this.tone(1318.5, 0.14, { type: 'triangle', gain: 0.10, when: 0.11 });
+  }
+
   horn() {
     this.tone(440, 0.22, { type: 'square', gain: 0.07 });
     this.tone(554, 0.22, { type: 'square', gain: 0.06 });
@@ -164,21 +176,18 @@ export class SoundEngine {
     if (pass) {
       [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.26, { type: 'triangle', gain: 0.15, when: i * 0.13 }));
       this.tone(1318.5, 0.5, { type: 'sine', gain: 0.12, when: 0.55 });
-      this.speak('합격입니다!', 0.25);
     } else {
       [392, 329.63, 261.63, 196].forEach((f, i) => this.tone(f, 0.32, { type: 'sawtooth', gain: 0.1, when: i * 0.17 }));
-      this.speak('아쉽습니다. 불합격입니다.', 0.2);
     }
   }
 
   disqualify() {
     this.tone(180, 0.5, { type: 'square', gain: 0.14, slideTo: 80 });
-    this.speak('실격입니다.', 0.2);
   }
 
   // ---------- 음성(지원되는 브라우저에서만) ----------
   speak(text, when = 0) {
-    if (!this._speechOn) return;
+    if (!this._speechOn || this.muted) return;
     try {
       if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
       const go = () => {
