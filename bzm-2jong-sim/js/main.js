@@ -1,7 +1,7 @@
 // 바즐모 2종소형 기능시험 연습장 — UI · 입력 · 기록 · 공유
-import { SoundEngine } from './audio.js?v=12';
-import { Game } from './game.js?v=12';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=12';
+import { SoundEngine } from './audio.js?v=13';
+import { Game } from './game.js?v=13';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=13';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -226,13 +226,15 @@ function fmtTime(t) {
 
 // ---------- 결과 ----------
 function onFinish(result) {
-  // 기록 저장 (같은 점수면 더 빠른 시간을 남김)
+  // 기록 저장 (같은 점수면 더 빠른 시간을 남김 · 실격은 기록으로 치지 않음)
   const prev = records[result.mode] || { score: -1, time: 0, pass: false, plays: 0 };
-  const isNewBest = result.score > (prev.score ?? -1);
+  const isNewBest = !result.dq && result.score > (prev.score ?? -1);
   const rec = { score: prev.score ?? -1, time: prev.time || 0, pass: !!prev.pass, plays: (prev.plays || 0) + 1 };
-  if (result.score > rec.score) { rec.score = result.score; rec.time = result.time; }
-  else if (result.score === rec.score && result.time < (rec.time || 1e9)) { rec.time = result.time; }
-  if (result.pass) rec.pass = true;
+  if (!result.dq) {
+    if (result.score > rec.score) { rec.score = result.score; rec.time = result.time; }
+    else if (result.score === rec.score && result.time < (rec.time || 1e9)) { rec.time = result.time; }
+    if (result.pass) rec.pass = true;
+  }
   records[result.mode] = rec;
   saveJSON(REC_KEY, records);
 
@@ -271,7 +273,12 @@ function onFinish(result) {
   const listEl = $('res-list');
   listEl.innerHTML = '';
   const keys = Object.keys(group).sort((a, b) => group[b].count - group[a].count);
-  if (keys.length === 0) {
+  if (result.dq) {
+    const li = document.createElement('li');
+    li.className = 'none dqrow';
+    li.textContent = `실격 — ${result.dq}`;
+    listEl.appendChild(li);
+  } else if (keys.length === 0) {
     const li = document.createElement('li');
     li.className = 'none';
     li.textContent = '감점 없음 — 100점 만점!';

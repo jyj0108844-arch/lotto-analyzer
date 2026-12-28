@@ -1,8 +1,8 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=12';
-import { buildWorld, createBike } from './entities.js?v=12';
-import { makeScoreboardDisplay } from './textures.js?v=12';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=13';
+import { buildWorld, createBike } from './entities.js?v=13';
+import { makeScoreboardDisplay } from './textures.js?v=13';
 
 const MAX_STEER = 0.88;          // 최대 조향각(rad) ≈ 50° → 저속 최소 회전반경 ≈ 1.33m
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
@@ -432,10 +432,10 @@ export class Game {
     if (this.phase === 'idle') {
       // 시작 화면: 기능시험장을 바라보는 시네마틱 (바이크·건물·전광판이 함께 보이게)
       const px = (this.isPortrait ? 1.4 : 0.9) + Math.sin(t * 0.22) * 0.8;
-      const py = this.isPortrait ? 4.3 : 3.7;
-      const pz = this.isPortrait ? 14.5 : 12.6;
+      const py = this.isPortrait ? 4.3 : 3.9;
+      const pz = this.isPortrait ? 15.5 : 14.0;
       this.camPos.lerp(new THREE.Vector3(px, py, pz), 1 - Math.exp(-dt * 2.5));
-      this.camLook.lerp(new THREE.Vector3(-1.6, this.isPortrait ? 2.9 : 2.3, -30), 1 - Math.exp(-dt * 2.5));
+      this.camLook.lerp(new THREE.Vector3(-1.6, this.isPortrait ? 2.9 : 2.1, -30), 1 - Math.exp(-dt * 2.5));
       this.camUp.set(0, 1, 0);
       cam.fov = this.isPortrait ? 68 : 58;
       cam.updateProjectionMatrix();

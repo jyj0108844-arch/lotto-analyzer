@@ -311,6 +311,7 @@ kbd {
   border-radius: 10px; padding: 7px 10px; font-size: 13px;
 }
 .res-list li.none { background: #ecfaf1; border-color: #b9ebcd; color: #0e7a3d; font-weight: 800; justify-content: center; }
+.res-list li.dqrow { background: #fff0ee; border-color: #ffc9c0; color: #a3261b; }
 .res-list .rk { font-weight: 900; color: #b0291d; }
 .res-list .rc { font-size: 11.5px; font-weight: 700; color: #7a8ca8; flex: 1 1 auto; }
 .res-list .rp { font-weight: 900; color: #b0291d; white-space: nowrap; font-size: 12.5px; }
