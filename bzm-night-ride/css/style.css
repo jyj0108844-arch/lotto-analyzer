@@ -40,7 +40,8 @@ body {
   -webkit-user-select: none;
 }
 
-[hidden] {
+[hidden],
+.hidden {
   display: none !important;
 }
 
@@ -612,7 +613,7 @@ body.is-touch[data-screen='playing'] .nitro-wrap {
   font-family: var(--font-ko);
   font-weight: 700;
   font-size: clamp(14px, 3.4vw, 18px);
-  letter-spacing: 0.3em;
+  letter-spacing: 0.22em;
   color: var(--silver);
   margin: 10px 0 0;
 }

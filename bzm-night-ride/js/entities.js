@@ -379,7 +379,7 @@ export function createLamp(glowTex, side = 1) {
     map: glowTex,
     color: 0xffcf8a,
     transparent: true,
-    opacity: 0.17,
+    opacity: 0.13,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -402,7 +402,7 @@ export function createBuilding(windowTex) {
     map: windowTex,
     emissive: 0xffffff,
     emissiveMap: windowTex,
-    emissiveIntensity: 0.72,
+    emissiveIntensity: 0.6,
   });
   return new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
 }

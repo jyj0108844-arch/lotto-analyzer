@@ -198,8 +198,8 @@ export class Game {
       this.lamps.push(lamp);
     }
 
-    this.lampLightA = new THREE.PointLight(0xffd9a0, 420, 34, 2);
-    this.lampLightB = new THREE.PointLight(0xffd9a0, 420, 34, 2);
+    this.lampLightA = new THREE.PointLight(0xffd9a0, 300, 34, 2);
+    this.lampLightB = new THREE.PointLight(0xffd9a0, 300, 34, 2);
     this.lampLightA.position.set(4.25, 7.1, -20);
     this.lampLightB.position.set(-4.25, 7.1, -60);
     scene.add(this.lampLightA, this.lampLightB);
@@ -221,7 +221,7 @@ export class Game {
     this.neons = [];
     for (let i = 0; i < NEON_COUNT; i++) {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), neonMats[i % neonMats.length]);
-      mesh.scale.set(7, 2.2, 1);
+      mesh.scale.set(6.4, 2.0, 1);
       scene.add(mesh);
       const entry = { mesh, z: 0 };
       this.placeNeon(entry, 10 - i * (BUILDING_SPAN / NEON_COUNT) - Math.random() * 20);
@@ -393,8 +393,8 @@ export class Game {
 
   placeNeon(entry, z) {
     const side = Math.random() < 0.5 ? 1 : -1;
-    const x = side * (11.5 + Math.random() * 3.5);
-    const y = 7 + Math.random() * 15;
+    const x = side * (14.5 + Math.random() * 5);
+    const y = 9 + Math.random() * 14;
     entry.mesh.position.set(x, y, z);
     entry.mesh.material = this.neonMats[Math.floor(Math.random() * this.neonMats.length)];
     entry.z = z;

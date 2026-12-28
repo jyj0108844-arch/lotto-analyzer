@@ -255,6 +255,7 @@ let lastScoreShown = -1;
 let lastSpeedShown = -1;
 let lastFuelShown = -1;
 let lastComboShown = -1;
+let lastNitroActive = false;
 let lastBoostClass = false;
 
 function updateHud(g) {
@@ -270,8 +271,9 @@ function updateHud(g) {
     $('speed-fill').style.width = Math.min(100, (kmh / 290) * 100).toFixed(1) + '%';
   }
   const fuel = Math.round(g.fuel);
-  if (fuel !== lastFuelShown || g.boosting !== lastBoostClass) {
+  if (fuel !== lastFuelShown || g.boosting !== lastNitroActive) {
     lastFuelShown = fuel;
+    lastNitroActive = g.boosting;
     $('nitro-fill').style.width = Math.max(0, Math.min(100, g.fuel)).toFixed(1) + '%';
     const nw = $('nitro-wrap');
     nw.classList.toggle('low', g.fuel < 18);

@@ -110,14 +110,14 @@ export function makeMarkingTexture(aniso = 4) {
   const toX = (x) => (x + ROAD_W / 2) * px;
 
   // dashed lane dividers at x = ±1.5
-  ctx.shadowColor = '#9fe8ff';
-  ctx.shadowBlur = 5;
-  ctx.fillStyle = 'rgba(220,238,255,0.92)';
-  const lwDash = 0.16 * px;
+  ctx.shadowColor = '#bfeaff';
+  ctx.shadowBlur = 7;
+  ctx.fillStyle = 'rgba(240,248,255,1)';
+  const lwDash = 0.2 * px;
   for (const lx of [-1.5, 1.5]) {
     const cx = toX(lx);
     for (const y0 of [0, 256]) {
-      ctx.fillRect(cx - lwDash / 2, y0 + 16, lwDash, 96);
+      ctx.fillRect(cx - lwDash / 2, y0 + 14, lwDash, 100);
     }
   }
   // solid neon edge lines at x = ±4.45
