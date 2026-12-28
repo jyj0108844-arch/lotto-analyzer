@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#3f8fe0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>바즐모 2종소형 기능시험 연습장 (BZM 2종소형)</title>
+<meta name="description" content="실제 기능시험장 그대로 — 굴절(폭 1m)·곡선(반지름 6m)·좁은길(40cm×15m)·연속진로전환(콘 5개)을 3D로 연습하는 바즐모 2종소형 기능시험 시뮬레이터. 100점에서 시작해 90점 이상이면 합격!">
+<meta property="og:title" content="바즐모 2종소형 기능시험 연습장 (BZM 2종소형)">
+<meta property="og:description" content="실제 기능시험장 그대로 3D로 연습하는 2종소형 기능시험 시뮬레이터 — 100점 시작, 90점 이상 합격!">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./css/style.css?v=1">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body data-screen="start">
+<div id="app">
+  <canvas id="game-canvas" aria-label="바즐모 2종소형 기능시험장 3D 화면"></canvas>
+  <div id="flash" aria-hidden="true"></div>
+
+  <!-- ===== HUD ===== -->
+  <div id="hud">
+    <div class="hud-top">
+      <div class="hud-left">
+        <div id="course-badge" class="badge"><span class="badge-icon">①</span><span class="badge-name">굴절코스</span></div>
+        <div class="hud-meta"><span id="hud-speed">0</span> km/h <i>·</i> <span id="hud-time">00:00.0</span></div>
+      </div>
+      <div class="hud-score">
+        <div class="hud-score-label">점수 <span>합격 90 이상</span></div>
+        <div id="hud-score-val" class="hud-score-val">100</div>
+      </div>
+      <div class="hud-btns">
+        <button id="btn-cam" class="hud-btn" title="시점 전환 (C)" aria-label="시점 전환">
+          <svg viewBox="0 0 24 24"><path d="M12 5c5 0 9 4.5 10 7-1 2.5-5 7-10 7S3 14.5 2 12c1-2.5 5-7 10-7zm0 3.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></svg>
+          <span class="hb-label">탑뷰</span>
+        </button>
+        <button id="btn-guide" class="hud-btn active" title="추천 주행선 (G)" aria-label="추천 주행선">
+          <svg viewBox="0 0 24 24"><path d="M5 19c0-5 5-4 5-8s-4-3-4-6h4c0 2 3 2 3 5s-5 4-5 9h5v-2h3v4H5v-2z" opacity="0.9"/></svg>
+          <span class="hb-label">주행선 ON</span>
+        </button>
+        <button id="btn-pause" class="hud-btn" title="일시정지 (P)" aria-label="일시정지">
+          <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+          <span class="hb-label">메뉴</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="hud-countdown" class="countdown hidden"></div>
+
+    <div class="hud-balance">
+      <span class="bal-label">균형</span>
+      <div class="bal-bar"><i id="balance-fill"></i></div>
+    </div>
+  </div>
+
+  <!-- ===== 조종 버튼 ===== -->
+  <div id="controls">
+    <div class="ctl-left">
+      <button id="btn-left" class="pad steer" aria-label="왼쪽 조향">
+        <svg viewBox="0 0 24 24"><path d="M15.5 4.5 8 12l7.5 7.5"/></svg>
+      </button>
+      <button id="btn-right" class="pad steer" aria-label="오른쪽 조향">
+        <svg viewBox="0 0 24 24"><path d="M8.5 4.5 16 12l-7.5 7.5"/></svg>
+      </button>
+    </div>
+    <div class="ctl-right">
+      <button id="btn-clutch" class="pad clutch" aria-label="반클러치 천천히">
+        <span class="pad-main">CLUTCH</span>
+        <span class="pad-sub">반클러치 · 천천히</span>
+      </button>
+      <button id="btn-go" class="pad go" aria-label="스로틀">
+        <span class="pad-main">GO</span>
+        <span class="pad-sub">스로틀</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ===== 시작 화면 ===== -->
+  <section id="screen-start" class="screen">
+    <div class="start-head">
+      <div class="kicker">BZM · 바즐모 2종소형</div>
+      <h1>2종소형 기능시험 <em>연습장</em></h1>
+      <p class="sub">실제 기능시험장 그대로 — 100점에서 시작해 <b>90점 이상이면 합격!</b></p>
+      <div id="start-best" class="start-best"></div>
+    </div>
+
+    <div class="start-panel">
+      <button id="btn-full" class="btn-full">
+        <span class="bf-main">전체 시험 시작</span>
+        <span class="bf-sub">4코스 연속 · 굴절 → 곡선 → 좁은길 → 연속진로전환</span>
+      </button>
+      <div class="course-grid">
+        <button class="course-card" data-mode="guljeol">
+          <span class="cc-no">①</span>
+          <span class="cc-name">굴절코스</span>
+          <span class="cc-spec">폭 1.0m · 직각 두 번</span>
+          <span class="cc-best">기록 없음</span>
+        </button>
+        <button class="course-card" data-mode="gokseon">
+          <span class="cc-no">②</span>
+          <span class="cc-name">곡선코스</span>
+          <span class="cc-spec">반지름 6m S자 · 폭 1.0m</span>
+          <span class="cc-best">기록 없음</span>
+        </button>
+        <button class="course-card" data-mode="jopbeun">
+          <span class="cc-no">③</span>
+          <span class="cc-name">좁은길코스</span>
+          <span class="cc-spec">폭 40cm · 높이 5cm · 15m</span>
+          <span class="cc-best">기록 없음</span>
+        </button>
+        <button class="course-card" data-mode="slalom">
+          <span class="cc-no">④</span>
+          <span class="cc-name">연속진로전환</span>
+          <span class="cc-spec">콘 5개 · 4.5m 간격</span>
+          <span class="cc-best">기록 없음</span>
+        </button>
+      </div>
+      <div class="start-foot">
+        <span class="keys pc-only"><kbd>A</kbd><kbd>D</kbd> 또는 <kbd>←</kbd><kbd>→</kbd> 조향 · <kbd>W</kbd>/<kbd>Space</kbd> GO · <kbd>S</kbd>/<kbd>Shift</kbd> 반클러치 · <kbd>C</kbd> 시점 · <kbd>G</kbd> 주행선</span>
+        <span class="keys touch-only">왼쪽 <b>◀ ▶</b> 조향 · 오른쪽 <b>CLUTCH</b>(천천히) / <b>GO</b>(스로틀)</span>
+        <button class="sound-btn mini" aria-label="소리 켜기/끄기"><span class="sb-label">소리 켜짐</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 일시정지 ===== -->
+  <section id="screen-pause" class="screen overlay">
+    <div class="card">
+      <div class="card-kicker">PAUSED</div>
+      <h2 class="card-title">일시정지</h2>
+      <div class="card-actions">
+        <button id="btn-resume" class="btn-primary">계속하기</button>
+        <button id="btn-restart" class="btn-ghost">처음부터 다시</button>
+        <button id="btn-pause-home" class="btn-ghost">코스 선택으로</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 결과 ===== -->
+  <section id="screen-result" class="screen overlay">
+    <div class="card result-card">
+      <div id="res-mode" class="card-kicker">전체 시험 (4코스 연속)</div>
+      <div class="res-head">
+        <div id="res-score" class="res-score pass">100</div>
+        <div class="res-head-right">
+          <div id="res-stamp" class="stamp pass">합격</div>
+          <div id="res-newbest" class="newbest hidden">NEW BEST!</div>
+        </div>
+      </div>
+      <div id="res-sub" class="res-sub">90점 이상 — 합격입니다!</div>
+      <div class="res-stats">
+        <div class="stat"><span>소요 시간</span><b id="res-time">00:00.0</b></div>
+        <div class="stat"><span>최고 기록</span><b id="res-best">100점</b></div>
+      </div>
+      <div class="res-sec-title">감점 내역</div>
+      <ul id="res-list" class="res-list"></ul>
+      <div class="res-tip"><b>공식 팁</b> <span id="res-tip"></span></div>
+      <div class="share-box">
+        <textarea id="share-text" class="share-text" readonly rows="3" spellcheck="false" aria-label="공유 문구"></textarea>
+        <button id="btn-share" class="btn-ghost small">공유 문구 복사</button>
+      </div>
+      <div class="card-actions">
+        <button id="btn-retry" class="btn-primary">다시 연습</button>
+        <button id="btn-try-full" class="btn-ghost">전체 시험 도전</button>
+        <button id="btn-go-home" class="btn-ghost">코스 선택</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="error-box" class="error-box" hidden></div>
+</div>
+<script type="module" src="./js/main.js?v=1"></script>
+</body>
+</html>

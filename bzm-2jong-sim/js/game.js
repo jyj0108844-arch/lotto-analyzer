@@ -1,0 +1,540 @@
+// 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
+import * as THREE from 'three';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js';
+import { buildWorld, createBike } from './entities.js';
+import { makeScoreboardDisplay } from './textures.js';
+
+const MAX_STEER = 0.82;          // 최대 조향각(rad) ≈ 47° → 최소 회전반경 ≈ 1.3m
+const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
+const SPEED_MID = 1.9;           // GO + CLUTCH
+const SPEED_CRAWL = 1.15;        // CLUTCH만 (≈ 4 km/h)
+const BALANCE_MIN_V = 0.70;      // 2.5 km/h — 이 아래로 떨어지면 균형이 흔들림
+const START_LIMIT = 20;          // 출발 제한 20초
+const FIXED_DT = 1 / 120;
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+export class Game {
+  constructor(canvas, audio, callbacks = {}) {
+    this.canvas = canvas;
+    this.audio = audio;
+    this.callbacks = callbacks;
+    this.input = { left: false, right: false, go: false, clutch: false };
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.Fog(0xd8eafb, 130, 460);
+
+    this.camera = new THREE.PerspectiveCamera(56, 1, 0.1, 900);
+    this.camera.position.set(-1, 7.5, 9.5);
+
+    this.scoreboard = makeScoreboardDisplay();
+    this.world = buildWorld(this.scene, this.scoreboard);
+    this.bikeObj = createBike();
+    this.scene.add(this.bikeObj.yaw);
+
+    this.camMode = 'chase';
+    this.guideVisible = true;
+    this.world.ground.guide.visible = true;
+
+    // 상태
+    this.phase = 'idle'; // idle | armed | run | paused | done
+    this.mode = 'full';
+    this.run = null;
+    this.bike = this.makeBikeState(0, 0, 0);
+    this.inputEnabled = false;
+    this.courseState = { contactCd: 0 };
+    this.cones = COURSES.slalom.cones.map((c, i) => ({ x: c.x, d: c.d, knocked: false, mesh: this.world.slalomCones[i], fallT: 0, dir: 1 }));
+    this.footTimer = 0;
+    this.footSide = 1;
+    this.armT = 0;
+    this.clockT = 0;
+    this.screenT = 0;
+    this.acc = 0;
+    this.lastTime = 0;
+    this.raf = 0;
+
+    this.camPos = new THREE.Vector3(-1.5, 7.5, 9.5);
+    this.camLook = new THREE.Vector3(-5, 3.2, -40);
+    this.camUp = new THREE.Vector3(0, 1, 0);
+
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    this.bindAutoPause();
+
+    this.placeBikeVisual(0);
+    this.lastTime = performance.now();
+    this.loop = this.loop.bind(this);
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  makeBikeState(x, d, phi) {
+    return { x, d, phi, v: 0, steer: 0, tilt: 0, wobblePhase: 0, lean: 0, y: 0 };
+  }
+
+  // ---------- 크기 ----------
+  resize() {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.isPortrait = w < h * 0.9;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.fov = this.isPortrait ? 62 : 56;
+    this.camera.updateProjectionMatrix();
+    this.vw = w;
+    this.vh = h;
+  }
+
+  bindAutoPause() {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.phase === 'run') {
+        this.pause();
+        if (this.callbacks.onAutoPause) this.callbacks.onAutoPause();
+      }
+    });
+  }
+
+  // ---------- 모드/시작 ----------
+  setGuideVisible(v) {
+    this.guideVisible = !!v;
+    this.world.ground.guide.visible = this.guideVisible;
+  }
+
+  toggleGuide() {
+    this.setGuideVisible(!this.guideVisible);
+    return this.guideVisible;
+  }
+
+  setCamMode(m) {
+    this.camMode = m;
+    this.snapCamera = true;
+  }
+
+  toggleCam() {
+    this.setCamMode(this.camMode === 'chase' ? 'top' : 'chase');
+    return this.camMode;
+  }
+
+  goHome() {
+    this.phase = 'idle';
+    this.inputEnabled = false;
+    this.audio.stopEngine();
+    this.resetCones();
+    this.bike = this.makeBikeState(0, 0, 0);
+    this.run = null;
+    this.scoreboard.draw(100);
+    this.screenT = 0;
+    this.placeBikeVisual(0);
+  }
+
+  startRun(mode) {
+    this.mode = mode === 'full' ? 'full' : (COURSES[mode] ? mode : 'full');
+    const st = this.mode === 'full' ? { x: 0, d: 0, phi: 0 } : COURSES[this.mode].start;
+    this.bike = this.makeBikeState(st.x, st.d, st.phi);
+    this.startD = st.d;
+    this.finishD = this.mode === 'full' ? COURSES.slalom.finishD : COURSES[this.mode].finishD;
+    this.run = {
+      mode: this.mode,
+      score: 100,
+      penalties: [],
+      t: 0,
+      moved: false,
+      finished: false,
+      disqualified: null,
+    };
+    this.courseState = { contactCd: 0 };
+    this.resetCones();
+    this.footTimer = 0;
+    this.currentCourseId = null;
+    this.phase = 'armed';
+    this.armT = 0.85;
+    this.inputEnabled = true;
+    this.scoreboard.draw(100, {});
+    this.placeBikeVisual(0);
+    this.snapCamera = true;
+    this.audio.startEngine();
+  }
+
+  resetCones() {
+    for (const c of this.cones) {
+      c.knocked = false;
+      c.fallT = 0;
+      c.mesh.rotation.set(0, 0, 0);
+      c.mesh.position.y = 0;
+    }
+  }
+
+  pause() {
+    if (this.phase !== 'run' && this.phase !== 'armed') return;
+    this.pausedFrom = this.phase;
+    this.phase = 'paused';
+    this.inputEnabled = false;
+    this.audio.stopEngine();
+    this.audio.stopSpeech();
+  }
+
+  resume() {
+    if (this.phase !== 'paused') return;
+    this.phase = this.pausedFrom || 'run';
+    this.inputEnabled = true;
+    this.audio.startEngine();
+    this.lastTime = performance.now();
+  }
+
+  // ---------- 판정 ----------
+  activeCourseAt(d) {
+    if (this.mode !== 'full') {
+      const c = COURSES[this.mode];
+      return d >= c.zone.d0 && d <= c.zone.d1 ? c.id : null;
+    }
+    return courseAt(d);
+  }
+
+  addPenalty(reason, courseId) {
+    const r = this.run;
+    if (!r || r.finished) return;
+    r.score = Math.max(0, r.score - 10);
+    r.penalties.push({ reason, course: courseId, t: r.t });
+    this.scoreboard.draw(r.score, { pass: r.score >= PASS_SCORE });
+    this.audio.buzzer();
+    if (this.callbacks.onPenalty) this.callbacks.onPenalty({ reason, course: courseId, score: r.score });
+  }
+
+  footDown() {
+    const r = this.run;
+    if (!r || r.finished || this.footTimer > 0) return;
+    const b = this.bike;
+    this.footSide = Math.sin(b.wobblePhase) >= 0 ? 1 : -1;
+    this.footTimer = 1.0;
+    b.tilt = 0;
+    b.v = Math.max(b.v, 0.95);
+    this.audio.footThud();
+    const cid = this.currentCourseId || this.activeCourseAt(b.d) || (this.mode === 'full' ? 'guljeol' : this.mode);
+    this.addPenalty('발 땅에 닿음', cid);
+  }
+
+  finishRun() {
+    const r = this.run;
+    if (r.finished) return;
+    r.finished = true;
+    this.phase = 'done';
+    this.inputEnabled = false;
+    const pass = r.score >= PASS_SCORE;
+    this.scoreboard.draw(r.score, { pass });
+    this.audio.stopEngine();
+    this.audio.finish(pass);
+    if (this.callbacks.onFinish) {
+      this.callbacks.onFinish({ mode: r.mode, score: r.score, pass, dq: null, time: r.t, penalties: r.penalties.slice() });
+    }
+  }
+
+  disqualify(reason) {
+    const r = this.run;
+    if (!r || r.finished) return;
+    r.finished = true;
+    r.disqualified = reason;
+    this.phase = 'done';
+    this.inputEnabled = false;
+    this.scoreboard.draw(r.score, { dq: true });
+    this.audio.stopEngine();
+    this.audio.disqualify();
+    if (this.callbacks.onFinish) {
+      this.callbacks.onFinish({ mode: r.mode, score: r.score, pass: false, dq: reason, time: r.t, penalties: r.penalties.slice() });
+    }
+  }
+
+  // ---------- 물리(고정 스텝) ----------
+  step(dt) {
+    const b = this.bike;
+    const inp = this.inputEnabled ? this.input : { left: false, right: false, go: false, clutch: false };
+    const vPrev = b.v;
+
+    // 조향 (부드러운 점진 조향)
+    let sIn = 0;
+    if (inp.left) sIn += 1;
+    if (inp.right) sIn -= 1;
+    const speedK = clamp(b.v / SPEED_FAST, 0, 1);
+    const maxSteer = MAX_STEER * (1 - 0.28 * speedK);
+    const steerTarget = sIn * maxSteer;
+    const steerRate = sIn !== 0 ? 5.2 : 8.5;
+    b.steer += (steerTarget - b.steer) * Math.min(1, dt * steerRate);
+
+    // 속도 (스로틀 / 반클러치)
+    let target = 0;
+    if (inp.clutch) target = inp.go ? SPEED_MID : SPEED_CRAWL;
+    else if (inp.go) target = SPEED_FAST;
+    if (b.v < target) {
+      const acc = inp.clutch ? 1.25 : 2.1;
+      b.v = Math.min(target, b.v + acc * dt);
+    } else if (b.v > target) {
+      const dec = inp.clutch ? 1.5 : (inp.go ? 1.2 : 1.75);
+      b.v = Math.max(target, b.v - dec * dt);
+    }
+
+    // 바이시클 모델
+    const omega = (b.v / WHEELBASE) * Math.tan(b.steer);
+    b.phi += omega * dt;
+    b.x += -b.v * Math.sin(b.phi) * dt;
+    b.d += b.v * Math.cos(b.phi) * dt;
+
+    // 균형(저속 흔들림)
+    if (b.v > 0.35) {
+      if (!this.run.moved) {
+        this.run.moved = true;
+      }
+    }
+    if (this.run.moved) {
+      b.wobblePhase += dt * (7.0 + b.tilt * 5.0);
+      if (this.footTimer > 0) {
+        this.footTimer -= dt;
+        b.tilt = Math.max(0, b.tilt - dt * 2.5);
+      } else {
+        const crawling = b.v >= BALANCE_MIN_V;
+        const clutchStable = inp.clutch && b.v >= 0.12;
+        if (crawling || clutchStable) {
+          b.tilt = Math.max(0, b.tilt - dt * 1.9);
+        } else {
+          const rate = (inp.clutch && b.v >= 0.12) ? 0.85 : 1.15;
+          b.tilt += dt * rate;
+          if (b.tilt >= 1) this.footDown();
+        }
+      }
+    }
+
+    // 기울기(시각)
+    const wobble = Math.sin(b.wobblePhase) * b.tilt;
+    const leanTarget = b.steer * Math.min(1, b.v / 2.2) * 0.58 + wobble * 0.40;
+    b.lean += (leanTarget - b.lean) * Math.min(1, dt * 9);
+
+    // 좁은길 판 높이
+    const onPlank = Math.abs(b.x + 13) <= 0.24 && b.d >= 39.95 && b.d <= 55.05;
+    b.y += ((onPlank ? 0.05 : 0) - b.y) * Math.min(1, dt * 14);
+    void vPrev;
+
+    // ---- 코스 판정 ----
+    const r = this.run;
+    r.t += dt;
+    const cid = this.activeCourseAt(b.d);
+    this.currentCourseId = cid;
+    if (cid) {
+      const c = COURSES[cid];
+      if (cid === 'slalom') {
+        this.checkCones();
+      } else {
+        const fx = b.x - WHEELBASE * Math.sin(b.phi);
+        const fd = b.d + WHEELBASE * Math.cos(b.phi);
+        const tol = cid === 'jopbeun' ? 0.02 : 0.015;
+        const inF = c.contains(fx, fd, tol);
+        const inR = c.contains(b.x, b.d, tol);
+        if (!inF || !inR) {
+          if (this.courseState.contactCd <= 0) {
+            this.addPenalty(cid === 'jopbeun' ? '좁은길 이탈' : '검지선 접촉', cid);
+            this.courseState.contactCd = 1.5;
+          }
+          this.courseState.contactCd -= dt;
+        } else {
+          this.courseState.contactCd = 0;
+        }
+      }
+    }
+
+    // 출발 지연 실격
+    if (!r.moved && r.t > START_LIMIT) {
+      this.disqualify('출발 지연 (20초 초과)');
+      return;
+    }
+    // 시험장 이탈 실격
+    if (b.x < YARD.limitX0 || b.x > YARD.limitX1 || b.d < YARD.limitD0 || b.d > YARD.limitD1) {
+      this.disqualify('시험장 이탈');
+      return;
+    }
+    // 완주
+    if (b.d >= this.finishD) {
+      this.finishRun();
+    }
+  }
+
+  checkCones() {
+    const b = this.bike;
+    const fx = b.x - WHEELBASE * Math.sin(b.phi), fd = b.d + WHEELBASE * Math.cos(b.phi);
+    const mx = b.x - WHEELBASE * 0.5 * Math.sin(b.phi), md = b.d + WHEELBASE * 0.5 * Math.cos(b.phi);
+    for (const c of this.cones) {
+      if (c.knocked) continue;
+      const dd = Math.abs(c.d - b.d);
+      if (dd > 1.4) continue;
+      let hit = false;
+      for (const [px, pd] of [[b.x, b.d], [fx, fd], [mx, md]]) {
+        if (Math.hypot(px - c.x, pd - c.d) < 0.30) hit = true;
+      }
+      if (hit) {
+        c.knocked = true;
+        c.fallT = 0;
+        c.dir = (b.x >= c.x) ? 1 : -1;
+        this.audio.coneHit();
+        this.addPenalty('콘 접촉', 'slalom');
+      }
+    }
+  }
+
+  // ---------- 시각 갱신 ----------
+  placeBikeVisual(dt) {
+    const b = this.bike;
+    const o = this.bikeObj;
+    o.yaw.position.set(b.x, b.y, -b.d);
+    o.yaw.rotation.y = b.phi + Math.PI;
+    o.lean.rotation.z = -b.lean;
+    o.steerGroup.rotation.y = b.steer * 0.92;
+    const spin = (b.v * dt) / o.WHEEL_R;
+    o.frontWheel.rotation.x += spin;
+    o.rearWheel.rotation.x += spin;
+    // 발 내딛기
+    const amt = this.footTimer > 0 ? Math.sin(Math.PI * clamp(1 - this.footTimer / 1.0, 0, 1)) : 0;
+    if (this.footSide > 0) {
+      o.legL.rotation.z = -1.05 * amt;
+      o.legR.rotation.z = 0;
+    } else {
+      o.legR.rotation.z = 1.05 * amt;
+      o.legL.rotation.z = 0;
+    }
+    // 콘 쓰러짐
+    for (const c of this.cones) {
+      if (c.knocked) {
+        c.fallT = Math.min(1, c.fallT + dt * 5.5);
+        const e = 1 - Math.pow(1 - c.fallT, 2);
+        c.mesh.rotation.z = -c.dir * 1.42 * e;
+        c.mesh.rotation.x = 0.12 * e;
+      }
+    }
+    // 해 그림자 추적
+    const sun = this.world.sun;
+    sun.position.set(b.x + this.world.SUN_OFFSET.x, this.world.SUN_OFFSET.y, -b.d + this.world.SUN_OFFSET.z);
+    sun.target.position.set(b.x, 0, -b.d);
+    sun.target.updateMatrixWorld();
+  }
+
+  updateCamera(dt) {
+    const cam = this.camera;
+    const b = this.bike;
+    const bx = b.x, bz = -b.d;
+    const t = this.clockT;
+    const kPos = 1 - Math.exp(-dt * 6.5);
+    const kLook = 1 - Math.exp(-dt * 8.0);
+
+    if (this.phase === 'idle') {
+      // 시작 화면: 기능시험장을 바라보는 시네마틱
+      const px = -1.2 + Math.sin(t * 0.22) * 1.1;
+      const py = 7.4 + Math.sin(t * 0.17) * 0.25;
+      const pz = 9.6;
+      this.camPos.lerp(new THREE.Vector3(px, py, pz), 1 - Math.exp(-dt * 2.5));
+      this.camLook.lerp(new THREE.Vector3(-2.5, 3.6, -42), 1 - Math.exp(-dt * 2.5));
+      this.camUp.set(0, 1, 0);
+      cam.fov = this.isPortrait ? 68 : 58;
+      cam.updateProjectionMatrix();
+      cam.position.copy(this.camPos);
+      cam.up.copy(this.camUp);
+      cam.lookAt(this.camLook);
+      return;
+    }
+
+    const fx = -Math.sin(b.phi), fz = -Math.cos(b.phi); // 월드 전방
+    if (this.camMode === 'top') {
+      const ahead = 1.2;
+      const tx = bx + fx * ahead, tz = bz + fz * ahead;
+      const h = this.isPortrait ? 20 : 15.5;
+      this.camPos.lerp(new THREE.Vector3(tx, h, tz), this.snapCamera ? 1 : 1 - Math.exp(-dt * 6));
+      this.camLook.lerp(new THREE.Vector3(tx, 0, tz), this.snapCamera ? 1 : 1 - Math.exp(-dt * 8));
+      this.camUp.set(0, 0, -1);
+      cam.fov = this.isPortrait ? 52 : 46;
+      cam.updateProjectionMatrix();
+      cam.position.copy(this.camPos);
+      cam.up.copy(this.camUp);
+      cam.lookAt(this.camLook);
+    } else {
+      const dist = this.isPortrait ? 5.2 : 6.0;
+      const hgt = this.isPortrait ? 2.75 : 2.55;
+      const desired = new THREE.Vector3(bx - fx * dist, b.y + hgt, bz - fz * dist);
+      const look = new THREE.Vector3(bx + fx * 2.2, b.y + 1.15, bz + fz * 2.2);
+      if (this.snapCamera) {
+        this.camPos.copy(desired);
+        this.camLook.copy(look);
+      } else {
+        this.camPos.lerp(desired, kPos);
+        this.camLook.lerp(look, kLook);
+      }
+      this.camUp.set(0, 1, 0);
+      cam.fov = this.isPortrait ? 62 : 55;
+      cam.updateProjectionMatrix();
+      cam.position.copy(this.camPos);
+      cam.up.copy(this.camUp);
+      cam.lookAt(this.camLook);
+    }
+    this.snapCamera = false;
+  }
+
+  // ---------- 루프 ----------
+  loop(now) {
+    this.raf = requestAnimationFrame(this.loop);
+    let dt = (now - this.lastTime) / 1000;
+    this.lastTime = now;
+    if (!isFinite(dt) || dt < 0) dt = 0;
+    dt = Math.min(dt, 0.05);
+    this.clockT += dt;
+    this.screenT += dt;
+
+    if (this.phase === 'armed') {
+      this.armT -= dt;
+      if (this.armT <= 0) {
+        this.phase = 'run';
+        this.audio.chimeStart();
+        if (this.callbacks.onStart) this.callbacks.onStart();
+      }
+    }
+
+    if (this.phase === 'run') {
+      this.acc += dt;
+      let steps = 0;
+      while (this.acc >= FIXED_DT && steps < 8) {
+        this.step(FIXED_DT);
+        this.acc -= FIXED_DT;
+        steps++;
+        if (this.phase !== 'run') break;
+      }
+      if (steps >= 8) this.acc = 0;
+    }
+
+    if (this.phase === 'run' || this.phase === 'armed') {
+      this.audio.updateEngine(this.bike.v * 3.6, this.inputEnabled && this.input.go);
+    }
+
+    this.placeBikeVisual(this.phase === 'paused' ? 0 : dt);
+    this.updateCamera(dt);
+    this.renderer.render(this.scene, this.camera);
+
+    if (this.callbacks.onFrame) {
+      const r = this.run;
+      this.callbacks.onFrame({
+        phase: this.phase,
+        mode: this.mode,
+        score: r ? r.score : 100,
+        speed: this.bike.v * 3.6,
+        time: r ? r.t : 0,
+        courseId: this.currentCourseId,
+        tilt: this.bike.tilt,
+        moved: r ? r.moved : false,
+        countdown: r ? Math.max(0, Math.ceil(START_LIMIT - r.t)) : START_LIMIT,
+        v: this.bike.v,
+        d: this.bike.d,
+        camMode: this.camMode,
+        guide: this.guideVisible,
+      });
+    }
+  }
+}
