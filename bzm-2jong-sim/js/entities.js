@@ -1,11 +1,11 @@
 // 3D 월드(낮 기능시험장) + 시험용 모터사이클/응시자 모델
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=3';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=4';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeTankTexture, makeCloudTexture,
   makeBannerTexture, KFONT,
-} from './textures.js?v=3';
+} from './textures.js?v=4';
 
 const D2Z = (d) => -d; // 코스 진행거리 d → 월드 z
 
@@ -95,7 +95,7 @@ function buildGround(scene) {
   const yardW = YARD.x1 - YARD.x0;
   const yardL = YARD.d1 - YARD.d0;
   const { map: asphaltMap, rough: asphaltRough } = makeAsphaltTextures(8);
-  asphaltMap.repeat.set(yardW / 4.5, yardL / 4.5);
+  asphaltMap.repeat.set(yardW / 7.5, yardL / 7.5);
   asphaltRough.repeat.copy(asphaltMap.repeat);
   const asphalt = new THREE.Mesh(
     new THREE.PlaneGeometry(yardW, yardL),
@@ -384,7 +384,7 @@ function buildBackground(scene, scoreboard) {
   const bannerMat = new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.8, side: THREE.DoubleSide });
   const banner1 = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.68), bannerMat);
   banner1.position.set(YARD.x1 - 0.1, 1.35, -6);
-  banner1.rotation.y = Math.PI / 2;
+  banner1.rotation.y = -Math.PI / 2;
   group.add(banner1);
   const banner2 = banner1.clone();
   banner2.position.set(YARD.x0 + 0.1, 1.35, -10);

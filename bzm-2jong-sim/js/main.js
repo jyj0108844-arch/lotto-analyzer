@@ -1,7 +1,7 @@
 // 바즐모 2종소형 기능시험 연습장 — UI · 입력 · 기록 · 공유
-import { SoundEngine } from './audio.js?v=3';
-import { Game } from './game.js?v=3';
-import { COURSES, ORDER, PASS_SCORE } from './course.js?v=3';
+import { SoundEngine } from './audio.js?v=4';
+import { Game } from './game.js?v=4';
+import { COURSES, ORDER, PASS_SCORE } from './course.js?v=4';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -468,3 +468,31 @@ renderMute();
 setScreen('start');
 updateCamLabel();
 updateGuideLabel();
+
+// ---------- QA/디버그 훅 (검수용 — 게임 내부 상태 읽기/고속 시뮬레이션) ----------
+window.__bzm2jong = {
+  game,
+  state() {
+    const g = game;
+    return {
+      phase: g.phase, mode: g.mode, screen,
+      x: +g.bike.x.toFixed(2), d: +g.bike.d.toFixed(2), phi: +g.bike.phi.toFixed(3),
+      v: +g.bike.v.toFixed(2), tilt: +g.bike.tilt.toFixed(2), steer: +g.bike.steer.toFixed(2),
+      score: g.run ? g.run.score : null, t: g.run ? +g.run.t.toFixed(2) : null,
+      penalties: g.run ? g.run.penalties.map((p) => p.reason) : [],
+      cam: g.camMode, guide: g.guideVisible, course: g.currentCourseId,
+      errors: window.__errors.slice(),
+    };
+  },
+  // 고정 스텝(1/120s)으로 빠르게 전진 — 자동 테스트용
+  sim(seconds, inputs) {
+    const g = game;
+    if (g.phase === 'armed') { g.phase = 'run'; g.armT = 0; }
+    if (inputs) Object.assign(g.input, inputs);
+    const n = Math.round(seconds * 120);
+    for (let i = 0; i < n && g.phase === 'run'; i++) g.step(1 / 120);
+    g.placeBikeVisual(0.016);
+    return this.state();
+  },
+  tap(keys) { Object.assign(game.input, keys); },
+};

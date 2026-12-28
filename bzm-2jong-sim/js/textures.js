@@ -41,7 +41,7 @@ export function makeAsphaltTextures(aniso = 8) {
     const x = r() * size, y = r() * size, rad = 40 + r() * 110;
     const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
     const dark = r() < 0.5;
-    g.addColorStop(0, dark ? 'rgba(96,100,105,0.20)' : 'rgba(170,173,176,0.16)');
+    g.addColorStop(0, dark ? 'rgba(96,100,105,0.11)' : 'rgba(170,173,176,0.09)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
