@@ -1,8 +1,8 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=20';
-import { buildWorld, createBike } from './entities.js?v=20';
-import { makeScoreboardDisplay } from './textures.js?v=20';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=21';
+import { buildWorld, createBike } from './entities.js?v=21';
+import { makeScoreboardDisplay } from './textures.js?v=21';
 
 const MAX_STEER = 0.88;          // 최대 조향각(rad) ≈ 50° → 저속 최소 회전반경 ≈ 1.33m
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
@@ -19,13 +19,23 @@ const STEER_BTN_MIN = 0.50, STEER_BTN_MAX = 3.20, STEER_BTN_EXP = 1.30;     // �
 const STEER_SLIDE_MIN = 0.90, STEER_SLIDE_MAX = 3.40, STEER_SLIDE_EXP = 1.15; // 슬라이드: 풀락까지 약 0.50초
 const STEER_RETURN_MIN = 0.75, STEER_RETURN_MAX = 3.00, STEER_RETURN_EXP = 1.10; // 손을 떼면 부드럽게 셀프 센터링(약 0.55초)
 
-// ---- v2 1인칭(운전자 눈) 카메라 ----
+// ---- v2 1인칭(운전자 눈) 카메라 / v3.1: 핸들·계기판 바로 앞 시점 + 앞 펜더·타이어 엿보기 ----
 const CAM_ORDER = ['chase', 'fpv', 'top'];
-const FPV_EYE = new THREE.Vector3(0, 1.56, -0.48);   // 아퀼라 크루저 착석 자세의 운전자 눈높이
-const FPV_PITCH_PORTRAIT = -0.31;                    // 내려다보며 핸들·라운드 계기판·탱크가 함께 보이게
-const FPV_PITCH_LANDSCAPE = -0.26;
-const FPV_FOV_PORTRAIT = 88;
-const FPV_FOV_LANDSCAPE = 76;
+const FPV_EYE = new THREE.Vector3(0, 1.52, -0.15);   // 가로: 핸들바 바로 뒤·위 — 계기판과 핸들이 가깝게 보이는 자세
+const FPV_EYE_PORTRAIT = new THREE.Vector3(0, 1.56, -0.28); // 세로: 거울·핸들이 화면 안에 들어오도록 살짝 뒤로
+const FPV_PITCH_PORTRAIT = -0.50;                    // 내려다보며 핸들·계기판·앞 펜더가 함께 보이게
+const FPV_PITCH_LANDSCAPE = -0.48;
+const FPV_FOV_PORTRAIT = 96;
+const FPV_FOV_LANDSCAPE = 54;
+
+// ---- v3.1 실시간 사이드미러 (1인칭에서만 렌더) ----
+const MIRROR_SIZE_DESKTOP = 256;
+const MIRROR_SIZE_MOBILE = 192;
+const MIRROR_FOV = 52;
+const MIRROR_DOWN = 1.02;    // rad — 뒤·아래로 (뒷바퀴 뒤 노면·노란 선)
+const MIRROR_INWARD = 0.40;  // rad — 바이크 안쪽(뒷바퀴·머플러·뒷펜더 쪽)으로
+const MIRROR_OUT = 0.17;     // 거울 바깥쪽 오프셋(m)
+const MIRROR_UP = 0.27;      // 거울 위쪽 오프셋(m)
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -59,6 +69,7 @@ export class Game {
     this.world = buildWorld(this.scene, this.scoreboard);
     this.bikeObj = createBike();
     this.scene.add(this.bikeObj.yaw);
+    this.setupMirrors();
 
     this.camMode = 'chase';
     this.guideVisible = true;
@@ -98,6 +109,82 @@ export class Game {
 
   makeBikeState(x, d, phi) {
     return { x, d, phi, v: 0, steer: 0, tilt: 0, wobblePhase: 0, lean: 0, y: 0 };
+  }
+
+  // ---------- v3.1: 실시간 사이드미러 (WebGLRenderTarget + 후방 카메라) ----------
+  setupMirrors() {
+    this.mirrorRT = [];
+    this.mirrorCams = [];
+    this.mirrorFrame = 0;
+    this._mv = new THREE.Vector3();
+    this._mt = new THREE.Vector3();
+    const mirrors = (this.bikeObj && this.bikeObj.mirrors) || [];
+    if (!mirrors.length) return;
+    let size = MIRROR_SIZE_DESKTOP;
+    try {
+      const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (coarse || Math.min(window.innerWidth || 999, window.innerHeight || 999) < 700) size = MIRROR_SIZE_MOBILE;
+    } catch (e) { /* ignore */ }
+    for (const m of mirrors) {
+      const rt = new THREE.WebGLRenderTarget(size, size, { depthBuffer: true, stencilBuffer: false });
+      rt.texture.minFilter = THREE.LinearFilter;
+      rt.texture.magFilter = THREE.LinearFilter;
+      rt.texture.generateMipmaps = false;
+      rt.texture.wrapS = THREE.RepeatWrapping;
+      rt.texture.wrapT = THREE.ClampToEdgeWrapping;
+      rt.texture.repeat.x = -1; // 좌우 반전(거울상)
+      rt.texture.offset.x = 1;
+      m.mat.map = rt.texture;
+      m.mat.needsUpdate = true;
+      const cam = new THREE.PerspectiveCamera(MIRROR_FOV, 1, 0.06, 380);
+      cam.rotation.order = 'YXZ';
+      this.mirrorRT.push(rt);
+      this.mirrorCams.push(cam);
+    }
+  }
+
+  // 1인칭에서만, 2프레임마다 두 거울의 실제 후방 시야를 렌더링
+  renderMirrors() {
+    const mirrors = this.bikeObj && this.bikeObj.mirrors;
+    if (!mirrors || !mirrors.length || !this.mirrorRT.length) return;
+    if (this.camMode !== 'fpv' || this.phase === 'idle') return;
+    this.mirrorFrame++;
+    if ((this.mirrorFrame & 1) !== 0) return;
+
+    const yaw = this.bikeObj.yaw;
+    yaw.updateMatrixWorld(true);
+    const renderer = this.renderer;
+    const prevTarget = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = true;
+    for (const m of mirrors) m.glass.visible = false; // 거울이 자기 뒷면을 비추지 않게
+    const rider = this.bikeObj.rider;
+    const riderWas = rider ? rider.visible : false;
+    if (rider) rider.visible = false; // 응시자 몸통(무릎·골반)이 후방 시야를 가리지 않게
+    for (let i = 0; i < mirrors.length; i++) {
+      const m = mirrors[i];
+      const cam = this.mirrorCams[i];
+      m.glass.updateWorldMatrix(true, false);
+      this._mv.setFromMatrixPosition(m.glass.matrixWorld);
+      const side = m.side; // +1: bike left(+x), -1: bike right(-x)
+      // 카메라를 거울 유리에서 바깥·위로 살짝 띄워 탱크·시트에 막히지 않게
+      this._mt.set(side * MIRROR_OUT, MIRROR_UP, 0);
+      yaw.localToWorld(this._mt);
+      this._mt.sub(yaw.position); // 회전만 적용된 오프셋 벡터
+      cam.position.copy(this._mv).add(this._mt);
+      // 뒤를 보며 아래·안쪽으로 살짝 기울임 — 뒷바퀴 옆구리·뒷펜더 + 뒷바퀴 뒤 노란 선/노면
+      cam.rotation.order = 'YXZ';
+      cam.rotation.set(-MIRROR_DOWN, yaw.rotation.y + side * MIRROR_INWARD, 0);
+      cam.fov = MIRROR_FOV;
+      cam.updateMatrixWorld(true);
+      cam.updateProjectionMatrix();
+      renderer.setRenderTarget(this.mirrorRT[i]);
+      renderer.render(this.scene, cam);
+    }
+    if (rider) rider.visible = riderWas;
+    for (const m of mirrors) m.glass.visible = true;
+    renderer.setRenderTarget(prevTarget);
+    renderer.autoClear = prevAutoClear;
   }
 
   // ---------- v3: PMREM 환경맵 ----------
@@ -548,9 +635,9 @@ export class Game {
 
     const fx = -Math.sin(b.phi), fz = -Math.cos(b.phi); // 월드 전방
     if (this.camMode === 'fpv') {
-      // 1인칭 — 운전자 헬멧 눈높이에서 전방 주시. 핸들·계기판·미러는 조향을 따라 함께 회전.
+      // 1인칭 — 핸들바 바로 뒤·위 운전자 눈에서 전방 주시. 핸들·계기판·미러는 조향을 따라 함께 회전.
       this.bikeObj.yaw.updateMatrixWorld(true);
-      this._fpvPos.copy(FPV_EYE);
+      this._fpvPos.copy(this.isPortrait ? FPV_EYE_PORTRAIT : FPV_EYE);
       this.bikeObj.lean.localToWorld(this._fpvPos);
       cam.position.copy(this._fpvPos);
       cam.rotation.order = 'YXZ';
@@ -638,6 +725,7 @@ export class Game {
     this.placeBikeVisual(this.phase === 'paused' ? 0 : dt);
     if (this.world.update) this.world.update(dt, { t: this.clockT, bx: this.bike.x, bd: this.bike.d, phase: this.phase, camMode: this.camMode });
     this.updateCamera(dt);
+    this.renderMirrors();
     this.renderer.render(this.scene, this.camera);
 
     if (this.callbacks.onFrame) {

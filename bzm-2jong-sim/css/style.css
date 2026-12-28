@@ -112,17 +112,7 @@ body[data-screen="play"] #hud { display: block; }
 .countdown span { opacity: 0.92; font-size: 12px; }
 .countdown.hidden { display: none; }
 
-.hud-balance {
-  position: absolute; left: 50%; transform: translateX(-50%);
-  bottom: calc(env(safe-area-inset-bottom) + 138px);
-  display: flex; align-items: center; gap: 6px;
-  background: rgba(15, 42, 82, 0.62);
-  padding: 4px 10px; border-radius: 999px;
-}
-.bal-label { font-size: 10px; font-weight: 800; color: #fff; letter-spacing: 0.04em; }
-.bal-bar { width: 108px; height: 8px; background: rgba(255, 255, 255, 0.25); border-radius: 5px; overflow: hidden; }
-.bal-bar i { display: block; height: 100%; width: 0%; border-radius: 5px; background: linear-gradient(90deg, #35d07f, #ffd23f 60%, #ff5a3c); transition: width 0.08s linear; }
-.bal-bar i.danger { background: #ff5a3c; }
+/* v3.1: 균형 바 HUD 제거 */
 
 /* ================= 조종 버튼 ================= */
 #controls {
@@ -547,7 +537,6 @@ kbd {
   .hud-btn { min-width: 86px; font-size: 12px; padding: 5px 11px 5px 8px; }
   .hud-btn svg { width: 17px; height: 17px; }
   .hud-score-val { font-size: 42px; }
-  .hud-balance { bottom: calc(env(safe-area-inset-bottom) + 150px); }
 }
 @media (max-height: 480px) {
   .start-head .sub { display: none; }

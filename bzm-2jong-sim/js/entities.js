@@ -1,12 +1,12 @@
 // 3D 월드(낮 기능시험장 v3) + 아퀼라 300S 스타일 시험용 모터사이클/응시자 + 시험감독관/대기석
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=20';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=21';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeVestFrontTexture, makeTankDecalTexture,
   makeMirrorTexture, makePlateTexture, makeCloudTexture, makeBannerTexture, makeAdBannerTexture,
   buildingWindowRects, KFONT,
-} from './textures.js?v=20';
+} from './textures.js?v=21';
 
 // ---------- v2: 시험장 광고 현수막 10종 (우리 채널 홍보 + 제휴 예시) ----------
 const AD_BANNERS = [
@@ -557,7 +557,8 @@ function buildExamProps(group) {
   sign.position.set(-boothW / 2 - 0.02, boothH - 0.22, 0);
   sign.rotation.y = -Math.PI / 2;
   booth.add(sign);
-  booth.position.set(4.7, 0, -1.35);
+  // v3.1: 카메라 스위프(굴절 진입·회전)와 겹치지 않게 오른쪽 뒤편으로 이동
+  booth.position.set(9.0, 0, -3.0);
   setShadow(booth, true, false);
   props.add(booth);
 
@@ -590,29 +591,9 @@ function buildExamProps(group) {
   setShadow(pa, true, false);
   props.add(pa);
 
-  // ---------- 응시자 대기석 (천막 + 벤치 + 대기 응시자) ----------
+  // ---------- 응시자 대기석 (v3.1: 천막·기둥·현수막 제거 — 벤치와 대기 응시자만 오픈 에어로 유지) ----------
   const wait = new THREE.Group();
-  const wx = 3.7, wz = -7.6; // 천막 중심 (출발선 바로 옆 — 시작·주행 화면 모두에 보이게)
-  // 기둥 4개
-  for (const sx of [-2.5, 2.5]) for (const sz of [-1.8, 1.8]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 2.5, 8), new THREE.MeshStandardMaterial({ color: 0xcfd5dc, roughness: 0.35, metalness: 0.7 }));
-    pole.position.set(sx, 1.25, sz);
-    wait.add(pole);
-  }
-  // 천막 지붕 (사각 피라미드 + 흰 처마)
-  const tarpMat = new THREE.MeshStandardMaterial({ color: 0x1f5fae, roughness: 0.7, side: THREE.DoubleSide });
-  const roofPyramid = new THREE.Mesh(new THREE.ConeGeometry(3.55, 0.95, 4), tarpMat);
-  roofPyramid.rotation.y = Math.PI / 4;
-  roofPyramid.position.y = 2.95;
-  wait.add(roofPyramid);
-  const eave = new THREE.Mesh(new THREE.BoxGeometry(5.3, 0.08, 3.9), new THREE.MeshStandardMaterial({ color: 0xf1f4f8, roughness: 0.7 }));
-  eave.position.y = 2.48;
-  wait.add(eave);
-  // 앞면 현수막 '응시자 대기석'
-  const waitSignTex = makeLabelTexture('응시자 대기석', { bg: '#1f5fae', color: '#ffffff', size: 68, w: 512, h: 112 });
-  const waitSign = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 0.62), new THREE.MeshStandardMaterial({ map: waitSignTex, roughness: 0.6, side: THREE.DoubleSide }));
-  waitSign.position.set(0, 2.22, 1.96);
-  wait.add(waitSign);
+  const wx = 3.7, wz = -7.6; // 대기석 중심 (출발선 바로 옆 — 시작·주행 화면 모두에 보이게)
   // 벤치 (뒤쪽)
   const benchMat = new THREE.MeshStandardMaterial({ color: 0x265a9e, roughness: 0.6, metalness: 0.15 });
   const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.09, 0.48), benchMat);
@@ -1370,29 +1351,29 @@ export function createBike(opts = {}) {
   const forkTop = { y: 0.17, z: 0.0 };
   const forkBootEnd = { y: -0.12, z: 0.075 };
   for (const sx of [-0.085, 0.085]) {
-    // 상부(부츠 안쪽) 포크
-    rod(steerGroup, sx, forkTop.y, forkTop.z, sx, forkBootEnd.y, forkBootEnd.z, 0.026, M.black, 10);
+    // 상부(부츠 안쪽) 포크 — v3.1: 35mm 포크에 맞게 슬림화(1인칭 시야 통로)
+    rod(steerGroup, sx, forkTop.y, forkTop.z, sx, forkBootEnd.y, forkBootEnd.z, 0.018, M.black, 10);
     // 포크 부츠 — 주름 고무 링 6겹
     const n = 6;
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n;
       const yy = forkTop.y + (forkBootEnd.y - forkTop.y) * t * 0.95;
       const zz = forkTop.z + (forkBootEnd.z - forkTop.z) * t * 0.95;
-      const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.047, 0.036, 12), M.rubber);
+      const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.029, 0.036, 12), M.rubber);
       boot.position.set(sx, yy, zz);
       boot.rotation.x = Math.atan2(forkBootEnd.z - forkTop.z, -(forkBootEnd.y - forkTop.y));
       steerGroup.add(boot);
     }
     // 하부 크롬 슬라이더 → 앞축
-    rod(steerGroup, sx, forkBootEnd.y, forkBootEnd.z, sx, FA.y, FA.z, 0.029, M.chrome, 12);
+    rod(steerGroup, sx, forkBootEnd.y, forkBootEnd.z, sx, FA.y, FA.z, 0.021, M.chrome, 12);
     // 포크 캡
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.03, 10), M.brushed);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.03, 10), M.brushed);
     cap.position.set(sx, forkTop.y + 0.015, forkTop.z);
     steerGroup.add(cap);
   }
-  // 트리플 클램프 (상·하)
+  // v3.1: 트리플 클램프 폭을 줄여 1인칭 시야 통로 확보
   for (const [cy, cz] of [[0.165, 0.0], [0.105, 0.022]]) {
-    const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.032, 0.095), M.darkMetal);
+    const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.205, 0.03, 0.075), M.darkMetal);
     clamp.position.set(0, cy, cz);
     steerGroup.add(clamp);
   }
@@ -1400,10 +1381,12 @@ export function createBike(opts = {}) {
   stemNut.position.set(0, 0.19, 0.0);
   steerGroup.add(stemNut);
 
-  // 앞 짧은 보버 펜더 (chopped front fender)
-  const ffender = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.036, 10, 22, 1.5), M.fender);
+  // 앞 보버 펜더 (v3.1: 타이어 폭에 맞게 넓히고 앞쪽으로 감싸 1인칭에서 윗면·앞코가 또렷이 보이게)
+  const fenderMatFront = phys({ color: 0x8f98a6, roughness: 0.16, metalness: 0.92, clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.7 });
+  const ffender = new THREE.Mesh(new THREE.TorusGeometry(0.365, 0.046, 12, 32, 2.55), fenderMatFront);
   ffender.rotation.y = Math.PI / 2;
   ffender.rotation.z = 0.42;
+  ffender.scale.x = 1.7;
   ffender.position.set(0, FA.y, FA.z);
   ffender.castShadow = true;
   steerGroup.add(ffender);
@@ -1413,23 +1396,25 @@ export function createBike(opts = {}) {
   }
 
   // ---------- 라운드 클래식 헤드라이트 (블랙 버킷 + 크롬 베젤 + 할로 LED) ----------
+  // v3.1: 1인칭에서 헤드라이트 아래로 앞 펜더·타이어 윗면이 보이도록 살짝 올리고 뒤로 붙임
   const hl = new THREE.Group();
-  hl.position.set(0, -0.015, 0.185);
-  const hlBucket = new THREE.Mesh(new THREE.SphereGeometry(0.122, 22, 16), M.gloss);
+  hl.position.set(0, 0.115, 0.165);
+  // v3.1: 1인칭에서 헤드라이트 아래로 앞 펜더·타이어 윗면이 보이도록 클래식 17cm 램프로 줄이고 살짝 올림
+  const hlBucket = new THREE.Mesh(new THREE.SphereGeometry(0.086, 22, 16), M.gloss);
   hlBucket.scale.set(1, 1, 1.18);
   hlBucket.position.z = -0.02;
   hl.add(hlBucket);
-  const hlBezel = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.014, 12, 36), M.chrome);
-  hlBezel.position.z = 0.108;
+  const hlBezel = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 12, 36), M.chrome);
+  hlBezel.position.z = 0.082;
   hl.add(hlBezel);
-  const hlLens = new THREE.Mesh(new THREE.CircleGeometry(0.108, 36), M.light);
-  hlLens.position.z = 0.105;
+  const hlLens = new THREE.Mesh(new THREE.CircleGeometry(0.074, 36), M.light);
+  hlLens.position.z = 0.08;
   hl.add(hlLens);
-  const hlHalo = new THREE.Mesh(new THREE.RingGeometry(0.082, 0.101, 36), M.halo);
-  hlHalo.position.z = 0.109;
+  const hlHalo = new THREE.Mesh(new THREE.RingGeometry(0.056, 0.07, 36), M.halo);
+  hlHalo.position.z = 0.083;
   hl.add(hlHalo);
-  const hlCore = new THREE.Mesh(new THREE.CircleGeometry(0.06, 28), M.light);
-  hlCore.position.z = 0.11;
+  const hlCore = new THREE.Mesh(new THREE.CircleGeometry(0.042, 28), M.light);
+  hlCore.position.z = 0.084;
   hl.add(hlCore);
   // 헤드라이트 브래킷
   for (const sx of [-0.1, 0.1]) {
@@ -1445,6 +1430,7 @@ export function createBike(opts = {}) {
   }
 
   // ---------- 플랫 알루미늄 테이퍼드 핸들바 + 클래식 그립 + 레버 + 미러 + 라운드 포드 계기판 ----------
+  const mirrors = [];
   const BAR = { y: 0.245, z: -0.035 };
   // 라이저
   for (const sx of [-0.055, 0.055]) {
@@ -1497,40 +1483,43 @@ export function createBike(opts = {}) {
     const mirRim = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.007, 10, 28), M.chrome);
     mirRim.scale.set(1.06, 0.92, 1);
     mirHead.add(mirRim);
-    const mirGlass = new THREE.Mesh(new THREE.CircleGeometry(0.063, 24), new THREE.MeshBasicMaterial({ map: makeMirrorTexture(), toneMapped: false }));
+    // v3.1: 실시간 후방 미러 — Game이 WebGLRenderTarget 텍스처를 map으로 갈아끼운다(초기값은 정적 폴백).
+    const mirMat = new THREE.MeshBasicMaterial({ map: makeMirrorTexture(), toneMapped: false });
+    const mirGlass = new THREE.Mesh(new THREE.CircleGeometry(0.063, 24), mirMat);
     mirGlass.scale.set(1.06, 0.92, 1);
     mirHead.add(mirGlass);
     const mirStem = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.05, 6), M.darkMetal);
     mirStem.position.set(0, -0.07, -0.004);
     mirHead.add(mirStem);
     steerGroup.add(mirHead);
+    mirrors.push({ side: sx, head: mirHead, glass: mirGlass, mat: mirMat });
   }
 
-  // 라운드 클래식 계기 포드 (아날로그 RPM + LCD 속도/기어/연료/수온)
+  // 라운드 클래식 계기 포드 (아날로그 RPM + LCD 속도/기어/연료/수온) — v3.1: 8.5cm 소형 포드·살짝 올림(1인칭 시야)
   const gaugeGroup = new THREE.Group();
-  gaugeGroup.position.set(0, 0.285, -0.075);
+  gaugeGroup.position.set(0, 0.315, -0.075);
   gaugeGroup.rotation.x = 0.92;
-  const podBody = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.085, 28), M.gloss);
+  const podBody = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.08, 28), M.gloss);
   podBody.rotation.x = Math.PI / 2;
   gaugeGroup.add(podBody);
-  const podBack = new THREE.Mesh(new THREE.SphereGeometry(0.10, 20, 12), M.gloss);
+  const podBack = new THREE.Mesh(new THREE.SphereGeometry(0.085, 20, 12), M.gloss);
   podBack.scale.set(1, 1, 0.45);
   podBack.position.z = 0.035;
   gaugeGroup.add(podBack);
-  const podBezel = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.011, 12, 36), M.chrome);
-  podBezel.position.z = -0.044;
+  const podBezel = new THREE.Mesh(new THREE.TorusGeometry(0.083, 0.01, 12, 36), M.chrome);
+  podBezel.position.z = -0.047;
   gaugeGroup.add(podBezel);
   const speedo = parked ? null : makeSpeedo();
   const dialMat = new THREE.MeshBasicMaterial({
     map: speedo ? speedo.texture : new THREE.CanvasTexture(document.createElement('canvas')),
     toneMapped: false,
   });
-  const dial = new THREE.Mesh(new THREE.CircleGeometry(0.089, 36), dialMat);
-  dial.position.z = -0.043;
+  const dial = new THREE.Mesh(new THREE.CircleGeometry(0.076, 36), dialMat);
+  dial.position.z = -0.048;
   dial.rotation.y = Math.PI;
   gaugeGroup.add(dial);
   // 포드 브래킷
-  rod(steerGroup, 0, 0.20, -0.03, 0, 0.25, -0.075, 0.014, M.darkMetal, 8);
+  rod(steerGroup, 0, 0.21, -0.03, 0, 0.28, -0.075, 0.014, M.darkMetal, 8);
   steerGroup.add(gaugeGroup);
   const gauge = { set: (kmh) => { if (speedo) speedo.set(kmh); } };
 
@@ -1639,10 +1628,10 @@ export function createBike(opts = {}) {
   makeCylinder(0.42, 0.105);    // 앞 실린더 (+전방 24°)
   makeCylinder(-0.42, -0.06);   // 뒤 실린더 (-후방 24°) → 60° V
 
-  // 프레임 튜브 (매트 블랙)
-  rod(lean, 0, 0.90, 0.51, 0, 1.01, 0.455, 0.034, M.darkMetal, 10);   // 헤드튜브
-  rod(lean, 0, 0.90, 0.49, 0, 0.40, 0.22, 0.028, M.black, 10);        // 다운튜브
-  rod(lean, 0, 0.90, 0.48, 0, 0.80, -0.26, 0.03, M.black, 10);        // 백본
+  // 프레임 튜브 (매트 블랙) — v3.1: 1인칭 시선(핸들 아래→앞 펜더)을 가리지 않도록 헤드튜브·백본·다운튜브 앞단을 살짝 낮춤
+  rod(lean, 0, 0.955, 0.50, 0, 1.01, 0.455, 0.028, M.darkMetal, 10);  // 헤드튜브
+  rod(lean, 0, 0.86, 0.46, 0, 0.40, 0.22, 0.028, M.black, 10);        // 다운튜브
+  rod(lean, 0, 0.86, 0.44, 0, 0.80, -0.26, 0.026, M.black, 10);       // 백본
   for (const sx of [-0.085, 0.085]) {
     rod(lean, sx, 0.80, -0.24, sx, 0.735, -0.88, 0.022, M.black, 8);  // 시트 레일
     rod(lean, sx * 1.2, 0.42, -0.20, sx * 1.1, 0.31, -0.72, 0.03, M.black, 10); // 스윙암
@@ -1847,7 +1836,7 @@ export function createBike(opts = {}) {
   dial.castShadow = false;
   dial.receiveShadow = false;
 
-  return { yaw, lean, steerGroup, frontWheel, rearWheel, legL, legR, upper, helmet, arms, rider, gauge, WHEEL_R };
+  return { yaw, lean, steerGroup, frontWheel, rearWheel, legL, legR, upper, helmet, arms, rider, gauge, WHEEL_R, mirrors };
 }
 
 // ---------- 월드 전체 ----------

@@ -1,8 +1,8 @@
 // 바즐모 2종소형 기능시험 연습장 v2 — UI · 입력 · 기록 · 공유 · 명예의 전당
-import { SoundEngine } from './audio.js?v=20';
-import { Game } from './game.js?v=20';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=20';
-import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=20';
+import { SoundEngine } from './audio.js?v=21';
+import { Game } from './game.js?v=21';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=21';
+import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=21';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -159,6 +159,7 @@ function toggleMute() {
 // ---------- 플레이 ----------
 function beginRun(m) {
   mode = m;
+  requestGameFullscreen(); // v3.1: 모바일 브라우저 주소창까지 숨기기(지원 시)
   lastFrame = { score: -1, speed: -1, time: '', course: '@', tilt: -1, cd: -1, deg: null };
   $('hud-score-val').textContent = '100';
   $('hud-score-val').classList.remove('low');
@@ -220,12 +221,7 @@ function onFrame(f) {
     }
   }
   const tiltPct = Math.round(Math.min(1, f.tilt) * 100);
-  if (tiltPct !== lastFrame.tilt) {
-    lastFrame.tilt = tiltPct;
-    const fill = $('balance-fill');
-    fill.style.width = tiltPct + '%';
-    fill.classList.toggle('danger', tiltPct > 55);
-  }
+  if (tiltPct !== lastFrame.tilt) lastFrame.tilt = tiltPct; // v3.1: 균형 바 HUD 제거(내부 물리는 유지)
   // v2: 현재 조향각(슬라이드 핸들바 표시)
   const deg = Math.round((f.steer || 0) * 180 / Math.PI);
   if (deg !== lastFrame.deg) {
@@ -723,6 +719,42 @@ function updateGuideLabel() {
 $('btn-cam').addEventListener('click', () => { audio.uiClick(); game.toggleCam(); game.snapCamera = true; updateCamLabel(); });
 $('btn-guide').addEventListener('click', () => { audio.uiClick(); game.toggleGuide(); updateGuideLabel(); });
 
+// ---------- v3.1: 전체화면 토글 ----------
+function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function requestGameFullscreen() {
+  try {
+    if (isFullscreen()) return;
+    const el = document.documentElement;
+    const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fn) {
+      const p = fn.call(el);
+      if (p && p.catch) p.catch(() => {});
+    }
+  } catch (e) { /* ignore */ }
+}
+function exitGameFullscreen() {
+  try {
+    const fn = document.exitFullscreen || document.webkitExitFullscreen;
+    if (fn) {
+      const p = fn.call(document);
+      if (p && p.catch) p.catch(() => {});
+    }
+  } catch (e) { /* ignore */ }
+}
+function toggleFullscreen() { if (isFullscreen()) exitGameFullscreen(); else requestGameFullscreen(); }
+function updateFullscreenLabel() {
+  const b = $('btn-fs');
+  if (!b) return;
+  const on = isFullscreen();
+  const lbl = b.querySelector('.hb-label');
+  if (lbl) lbl.textContent = on ? '전체화면 종료' : '전체화면';
+  b.classList.toggle('active', on);
+  b.title = on ? '전체화면 종료 (F)' : '전체화면 (F)';
+}
+document.addEventListener('fullscreenchange', updateFullscreenLabel);
+document.addEventListener('webkitfullscreenchange', updateFullscreenLabel);
+if ($('btn-fs')) $('btn-fs').addEventListener('click', () => { audio.uiClick(); toggleFullscreen(); });
+
 // ---------- 홀딩 입력 (터치/마우스) ----------
 const inputMap = {
   'btn-left': 'left',
@@ -837,6 +869,8 @@ window.addEventListener('keydown', (e) => {
     if (screen === 'play') { game.toggleCam(); game.snapCamera = true; updateCamLabel(); }
   } else if (e.key === 'g' || e.key === 'G') {
     if (screen === 'play') { game.toggleGuide(); updateGuideLabel(); }
+  } else if (e.key === 'f' || e.key === 'F') {
+    toggleFullscreen();
   } else if (e.key === 'm' || e.key === 'M') {
     toggleMute();
   } else if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
@@ -871,7 +905,17 @@ if ($('start-nick')) $('start-nick').value = savedNick;
 setScreen('start');
 updateCamLabel();
 updateGuideLabel();
+updateFullscreenLabel();
 lb.initRemote();
+
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=21 업데이트가 바로 보이게) ----------
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    try {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    } catch (e) { /* ignore */ }
+  });
+}
 
 // ---------- QA/디버그 훅 (검수용 — 게임 내부 상태 읽기/고속 시뮬레이션) ----------
 window.__bzm2jong = {
