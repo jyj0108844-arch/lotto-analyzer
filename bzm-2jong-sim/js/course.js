@@ -57,7 +57,7 @@ export const COURSES = {
     rects: [
       { x0: -0.5, x1: 0.5, d0: 2.2, d1: 11.5 },
       { x0: -7.5, x1: 0.5, d0: 10.5, d1: 11.5 },
-      { x0: -7.5, x1: -6.5, d0: 10.5, d1: 19.5 },
+      { x0: -7.5, x1: -6.5, d0: 10.5, d1: 21.0 },
     ],
     // 노란 검지선(경계) — [x1,d1,x2,d2]
     lines: [
@@ -105,8 +105,8 @@ export const COURSES = {
         if (a < 0) a += Math.PI * 2;
         if (a >= Math.PI - 0.015 && a <= Math.PI + S_A + 0.015) return true;
       }
-      // 탈출 직선
-      if (x >= -13.5 - t && x <= -12.5 + t && d >= S_END.d - t && d <= 36.5 + t) return true;
+      // 탈출 직선 (완주선 이후까지 여유 있게)
+      if (x >= -13.5 - t && x <= -12.5 + t && d >= S_END.d - t && d <= 38.5 + t) return true;
       return false;
     },
   },
@@ -124,7 +124,8 @@ export const COURSES = {
     finishD: 55,
     plank: { x: -13, halfW: 0.2, d0: 40, d1: 55, h: 0.05 },
     contains(x, d, tol = 0) {
-      return Math.abs(x + 13) <= 0.2 + tol && d >= 40 - tol && d <= 55 + tol;
+      // 판의 옆면 이탈만 판정(앞·뒷바퀴가 끝단을 벗어나는 것은 정상)
+      return Math.abs(x + 13) <= 0.2 + tol && d >= 40 - tol && d <= 60;
     },
   },
 
