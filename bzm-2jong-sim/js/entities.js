@@ -1,11 +1,11 @@
 // 3D 월드(낮 기능시험장) + 시험용 모터사이클/응시자 모델
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=14';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=15';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeTankTexture, makeCloudTexture,
   makeBannerTexture, KFONT,
-} from './textures.js?v=14';
+} from './textures.js?v=15';
 
 const D2Z = (d) => -d; // 코스 진행거리 d → 월드 z
 
@@ -188,7 +188,7 @@ function buildGround(scene) {
     labelGroup.add(m);
   };
   addLabel(makeLabelTexture('출    발', { color: '#ffffff', size: 76, font: 900 }), 4.4, 2.3, 3.4, 1.0);
-  addLabel(makeLabelTexture('① 굴절코스', { color: '#ffffff', sub: '폭 1.0m · 직각 두 번', size: 62 }), 4.2, 7.4, 5.6, 1.6);
+  addLabel(makeLabelTexture('① 굴절코스', { color: '#ffffff', sub: '폭 1.0m · 직각 두 번', size: 62 }), 5.7, 5.0, 4.9, 1.4);
   addLabel(makeLabelTexture('② 곡선코스', { color: '#ffffff', sub: '반지름 6m S자 · 폭 1.0m', size: 62 }), -1.4, 26.5, 6.0, 1.6);
   addLabel(makeLabelTexture('③ 좁은길코스', { color: '#ffffff', sub: '폭 40cm · 높이 5cm · 길이 15m', size: 58 }), -6.6, 45.0, 6.4, 1.7);
   addLabel(makeLabelTexture('④ 연속진로전환', { color: '#ffffff', sub: '콘 5개 · 4.5m 간격', size: 58 }), -6.6, 68.0, 6.4, 1.7);
