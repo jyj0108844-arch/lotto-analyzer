@@ -1,11 +1,11 @@
 // 3D 월드(낮 기능시험장) + 시험용 모터사이클/응시자 모델
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=9';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=10';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeTankTexture, makeCloudTexture,
   makeBannerTexture, KFONT,
-} from './textures.js?v=9';
+} from './textures.js?v=10';
 
 const D2Z = (d) => -d; // 코스 진행거리 d → 월드 z
 
