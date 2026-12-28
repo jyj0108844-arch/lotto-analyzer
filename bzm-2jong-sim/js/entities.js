@@ -1,11 +1,11 @@
 // 3D 월드(낮 기능시험장) + 시험용 모터사이클/응시자 모델
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=4';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=5';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeTankTexture, makeCloudTexture,
   makeBannerTexture, KFONT,
-} from './textures.js?v=4';
+} from './textures.js?v=5';
 
 const D2Z = (d) => -d; // 코스 진행거리 d → 월드 z
 
@@ -604,7 +604,7 @@ export function createBike() {
   // 리어 쇽업소버
   for (const sx of [-0.135, 0.135]) {
     rod(lean, sx, WHEEL_R + 0.03, -0.70, sx, 0.84, -0.52, 0.026, M.chrome, 8);
-    const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.3, 10), M.orange);
+    const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.28, 10), M.orange);
     spring.position.set(sx, 0.74, -0.62);
     spring.rotation.x = 0.42;
     lean.add(spring);
@@ -637,8 +637,8 @@ export function createBike() {
   // BoxGeometry 면 순서: +x, -x, +y, -y, +z(앞), -z(뒤) → 등판(-z)에 패치 텍스처
   vest.position.set(0, 0.34, 0.02);
   upper.add(vest);
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.155, 0.22, 6, 12), M.jacket);
-  torso.position.set(0, 0.50, 0.0);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.125, 0.20, 6, 12), M.jacket);
+  torso.position.set(0, 0.50, 0.04);
   upper.add(torso);
   // 목
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10), M.skin);

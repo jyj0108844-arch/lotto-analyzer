@@ -1,7 +1,7 @@
 // 바즐모 2종소형 기능시험 연습장 — UI · 입력 · 기록 · 공유
-import { SoundEngine } from './audio.js?v=4';
-import { Game } from './game.js?v=4';
-import { COURSES, ORDER, PASS_SCORE } from './course.js?v=4';
+import { SoundEngine } from './audio.js?v=5';
+import { Game } from './game.js?v=5';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -472,6 +472,8 @@ updateGuideLabel();
 // ---------- QA/디버그 훅 (검수용 — 게임 내부 상태 읽기/고속 시뮬레이션) ----------
 window.__bzm2jong = {
   game,
+  guide: GUIDE_POINTS,
+  courses: COURSES,
   state() {
     const g = game;
     return {
