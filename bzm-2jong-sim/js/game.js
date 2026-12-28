@@ -1,10 +1,10 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=7';
-import { buildWorld, createBike } from './entities.js?v=7';
-import { makeScoreboardDisplay } from './textures.js?v=7';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=8';
+import { buildWorld, createBike } from './entities.js?v=8';
+import { makeScoreboardDisplay } from './textures.js?v=8';
 
-const MAX_STEER = 0.82;          // 최대 조향각(rad) ≈ 47° → 최소 회전반경 ≈ 1.3m
+const MAX_STEER = 0.88;          // 최대 조향각(rad) ≈ 50° → 저속 최소 회전반경 ≈ 1.33m
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
 const SPEED_MID = 1.9;           // GO + CLUTCH
 const SPEED_CRAWL = 1.15;        // CLUTCH만 (≈ 4 km/h)
@@ -262,7 +262,7 @@ export class Game {
     if (inp.left) sIn += 1;
     if (inp.right) sIn -= 1;
     const speedK = clamp(b.v / SPEED_FAST, 0, 1);
-    const maxSteer = MAX_STEER * (1 - 0.28 * speedK);
+    const maxSteer = MAX_STEER * (1 - 0.22 * speedK);
     const steerTarget = sIn * maxSteer;
     const steerRate = sIn !== 0 ? 8.4 : 10.5;
     b.steer += (steerTarget - b.steer) * Math.min(1, dt * steerRate);
