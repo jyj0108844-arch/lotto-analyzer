@@ -15,7 +15,8 @@ import {
   makeBackTexture,
   makeRailTexture,
   makeNeonTexture,
-} from './textures.js?v=6';
+  makeSkyTextures,
+} from './textures.js?v=8';
 import {
   createBike,
   createCar,
@@ -25,7 +26,8 @@ import {
   createBuilding,
   createGantry,
   createNeonSignMaterial,
-} from './entities.js?v=6';
+} from './entities.js?v=8';
+import { BIKE_ORDER, BIKES, WEATHERS } from './config.js?v=8';
 
 const STEP = 1 / 60;
 const LANES = [-3, 0, 3];
@@ -33,7 +35,6 @@ const ROAD_W = 10.4;
 const BIKE_LIMIT = 3.85;
 const SPAWN_Z = -110;
 const DESPAWN_Z = 26;
-const COMBO_TIME = 3.0;
 const NITRO_MAX = 100;
 const RAIN_MAX = 1500;
 const SPRAY_N = 150;
@@ -127,14 +128,59 @@ export class Game {
     const neonTextures = [makeNeonTexture('BZM', '#22d3ee'), makeNeonTexture('바즐모', '#ff2d55'), makeNeonTexture('NIGHT RIDE', '#e5e9ef')];
     const neonMats = neonTextures.map((t) => createNeonSignMaterial(t));
 
+    // ---- sky dome + stars (per-weather sky gradient) ----
+    this.skyTextures = makeSkyTextures();
+    this.skyMat = new THREE.MeshBasicMaterial({
+      map: this.skyTextures.clear,
+      side: THREE.BackSide,
+      depthWrite: false,
+      depthTest: false,
+      fog: false,
+      toneMapped: false,
+    });
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(380, 24, 16), this.skyMat);
+    sky.position.set(0, 0, -60);
+    sky.renderOrder = -1000;
+    sky.frustumCulled = false;
+    scene.add(sky);
+
+    const starCount = 420;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const elev = Math.random() * Math.PI * 0.42;
+      const r = 300;
+      starPos[i * 3] = Math.cos(elev) * Math.cos(theta) * r;
+      starPos[i * 3 + 1] = 14 + Math.sin(elev) * r;
+      starPos[i * 3 + 2] = Math.cos(elev) * Math.sin(theta) * r - 80;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.starMat = new THREE.PointsMaterial({
+      color: 0xdfeaff,
+      size: 2.2,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    const stars = new THREE.Points(starGeo, this.starMat);
+    stars.frustumCulled = false;
+    scene.add(stars);
+
     // ---- lights ----
-    scene.add(new THREE.HemisphereLight(0x3a5a8c, 0x06080c, 1.05));
+    this.hemi = new THREE.HemisphereLight(0x3a5a8c, 0x06080c, 1.05);
+    scene.add(this.hemi);
     const key = new THREE.DirectionalLight(0x8fc4ff, 0.75);
     key.position.set(-6, 12, 8);
     scene.add(key);
+    this.keyLight = key;
     const rim = new THREE.DirectionalLight(0x7a9cff, 0.18);
     rim.position.set(6, 8, -10);
     scene.add(rim);
+    this.rimLight = rim;
 
     // ---- road ----
     this.roadMap.repeat.set(1, 60);
@@ -149,6 +195,7 @@ export class Game {
       clearcoatRoughness: 0.16,
       envMapIntensity: 1.1,
     });
+    this.roadMat = roadMat;
     const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, 420), roadMat);
     road.rotation.x = -Math.PI / 2;
     road.position.set(0, 0, -180);
@@ -205,7 +252,9 @@ export class Game {
     scene.add(this.lampLightA, this.lampLightB);
     this.tailLight = new THREE.PointLight(0xff2440, 9, 7, 2);
     this.frontLight = new THREE.PointLight(0x66d8ff, 16, 14, 2);
-    scene.add(this.tailLight, this.frontLight);
+    this.bikeFill = new THREE.PointLight(0xbfd8ff, 14, 11, 2);
+    this.bikeFill.position.set(1.4, 3.3, 2.6);
+    scene.add(this.tailLight, this.frontLight, this.bikeFill);
 
     // ---- buildings / neon signs / gantries ----
     this.buildings = [];
@@ -278,9 +327,23 @@ export class Game {
     }
     this.tokens = [];
 
-    // ---- bike ----
-    this.bike = createBike(glowTex, plateTex, backTex);
-    scene.add(this.bike.group);
+    // ---- bikes (3 selectable original models; only the chosen one is visible) ----
+    this.bikes = {
+      supersport: createBike(glowTex, plateTex, backTex, 'supersport'),
+      naked: createBike(glowTex, plateTex, backTex, 'naked'),
+      cruiser: createBike(glowTex, plateTex, backTex, 'cruiser'),
+    };
+    for (const key of BIKE_ORDER) {
+      this.bikes[key].group.visible = false;
+      scene.add(this.bikes[key].group);
+    }
+    this.bike = null;
+    this.bikeId = 'supersport';
+    this.bikeSpec = BIKES.supersport;
+    this.bikeSwapT = 0;
+    this.comboTimeMax = this.bikeSpec.comboTime;
+    this.weather = 'clear';
+    this.weatherCfg = WEATHERS.clear;
 
     // ---- camera ----
     this.portrait = window.innerWidth / window.innerHeight < 0.85;
@@ -299,19 +362,20 @@ export class Game {
       this.rainDrops[i * 4 + 2] = -30 + Math.random() * 36;
       this.rainDrops[i * 4 + 3] = 26 + Math.random() * 15;
     }
-    this.rainCount = this.coarse ? 900 : RAIN_MAX;
+    this.rainBase = this.coarse ? 900 : RAIN_MAX;
+    this.rainCount = this.rainBase;
     rainGeo.setDrawRange(0, this.rainCount * 2);
     this.rainGeo = rainGeo;
-    const rainMat = new THREE.LineBasicMaterial({
+    this.rainMat = new THREE.LineBasicMaterial({
       color: 0x9dc7e8,
       transparent: true,
       opacity: 0.34,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const rain = new THREE.LineSegments(rainGeo, rainMat);
-    rain.frustumCulled = false;
-    scene.add(rain);
+    this.rain = new THREE.LineSegments(rainGeo, this.rainMat);
+    this.rain.frustumCulled = false;
+    scene.add(this.rain);
 
     // ---- wet spray ----
     const sprayGeo = new THREE.BufferGeometry();
@@ -333,6 +397,7 @@ export class Game {
       blending: THREE.AdditiveBlending,
       sizeAttenuation: true,
     });
+    this.sprayMat = sprayMat;
     const spray = new THREE.Points(sprayGeo, sprayMat);
     spray.frustumCulled = false;
     scene.add(spray);
@@ -366,6 +431,10 @@ export class Game {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.52, 0.55, 0.78);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+
+    // apply defaults (overridden by saved selections from main.js)
+    this.setBike('supersport');
+    this.setWeather('clear');
 
     this.resize();
 
@@ -410,6 +479,68 @@ export class Game {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.pixelRatio);
     this.composer.setSize(w, h);
+  }
+
+  get maxKmh() {
+    const s = this.bikeSpec;
+    return (26 + 36) * s.maxSpeed * s.nitroPower * 3.6;
+  }
+
+  // ------------------------------------------------------------------
+  // v2 selectable bike / weather
+  // ------------------------------------------------------------------
+  setBike(id) {
+    const key = BIKES[id] ? id : 'supersport';
+    this.bikeId = key;
+    this.bikeSpec = BIKES[key];
+    this.comboTimeMax = this.bikeSpec.comboTime;
+    for (const k of BIKE_ORDER) {
+      if (this.bikes[k]) this.bikes[k].group.visible = k === key;
+    }
+    this.bike = this.bikes[key];
+    this.bikeSwapT = 0.4;
+    if (this.bike) this.bike.poolMat.opacity = this.weatherCfg ? this.weatherCfg.pool : 0.22;
+    if (this.audio && this.audio.setBike) this.audio.setBike(this.bikeSpec.enginePitch, this.bikeSpec.rumble);
+    if (this.state === 'menu' || this.state === 'gameover') this.speed = 26 * this.bikeSpec.maxSpeed;
+  }
+
+  setWeather(id) {
+    const key = WEATHERS[id] ? id : 'clear';
+    const w = WEATHERS[key];
+    this.weather = key;
+    this.weatherCfg = w;
+    // sky + fog + stars
+    this.skyMat.map = this.skyTextures[key];
+    this.skyMat.needsUpdate = true;
+    this.scene.fog.color.setHex(w.fogColor);
+    this.scene.fog.density = w.fogDensity;
+    this.scene.background.setHex(w.fogColor);
+    this.starMat.opacity = w.stars;
+    // lights & reflections
+    this.hemi.color.setHex(w.hemiColor);
+    this.hemi.intensity = w.hemiIntensity;
+    this.keyLight.intensity = w.keyIntensity;
+    this.rimLight.intensity = w.rimIntensity;
+    this.scene.environmentIntensity = w.envIntensity;
+    this.bloom.strength = w.bloom;
+    // road wetness / roughness
+    this.roadMat.clearcoat = w.roadClearcoat;
+    this.roadMat.clearcoatRoughness = w.roadCCRough;
+    this.roadMat.metalness = w.roadMetalness;
+    this.roadMat.envMapIntensity = w.roadEnv;
+    // rain
+    this.rainCount = Math.round(this.rainBase * w.rainDensity);
+    this.rainGeo.setDrawRange(0, this.rainCount * 2);
+    this.rainMat.opacity = w.rainOpacity;
+    this.rain.visible = this.rainCount > 0;
+    // wet spray & headlight pool & soft bike fill
+    this.sprayMat.opacity = w.spray;
+    this.bikeFill.intensity = w.fill;
+    for (const k of BIKE_ORDER) {
+      const b = this.bikes[k];
+      if (b) b.poolMat.opacity = w.pool;
+    }
+    if (this.audio && this.audio.setWeather) this.audio.setWeather(key, w.rainSound);
   }
 
   advanceWorld(dt, v) {
@@ -459,8 +590,8 @@ export class Game {
     this.x = 0;
     this.vx = 0;
     this.lean = 0;
-    this.speed = 26;
-    this.baseSpeed = 26;
+    this.speed = 26 * this.bikeSpec.maxSpeed;
+    this.baseSpeed = 26 * this.bikeSpec.maxSpeed;
     this.distance = 0;
     this.score = 0;
     this.combo = 0;
@@ -502,7 +633,7 @@ export class Game {
     this.state = 'menu';
     this.x = 0;
     this.vx = 0;
-    this.speed = 26;
+    this.speed = 26 * this.bikeSpec.maxSpeed;
     this.boosting = false;
     this.boostT = 0;
     this.shake = 0;
@@ -517,6 +648,8 @@ export class Game {
       distance: Math.floor(this.distance),
       topSpeed: Math.round(this.topSpeed),
       comboMax: this.comboMax,
+      bike: this.bikeId,
+      weather: this.weather,
     };
   }
 
@@ -681,7 +814,7 @@ export class Game {
     this.tokens.splice(i, 1);
 
     this.combo += 1;
-    this.comboTime = COMBO_TIME;
+    this.comboTime = this.comboTimeMax;
     if (this.combo > this.comboMax) this.comboMax = this.combo;
     const mult = 1 + Math.min(this.combo, 20) * 0.1;
     const gain = Math.round(40 * mult);
@@ -725,11 +858,13 @@ export class Game {
     this.time += dt;
     const inp = this.input;
 
-    // steering
+    // steering (bike-specific response & lateral limit)
+    const spec = this.bikeSpec;
     const steer = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-    if (steer !== 0) this.vx += steer * 58 * dt;
+    if (steer !== 0) this.vx += steer * 58 * spec.steer * dt;
     this.vx -= this.vx * 8.2 * dt;
-    this.vx = clamp(this.vx, -8.2, 8.2);
+    const vxLim = 8.2 * spec.steer;
+    this.vx = clamp(this.vx, -vxLim, vxLim);
     this.x += this.vx * dt;
     if (this.x > BIKE_LIMIT) {
       this.x = BIKE_LIMIT;
@@ -741,18 +876,18 @@ export class Game {
 
     // speed / difficulty / nitro
     const diff = Math.min(1, this.distance / 2400);
-    this.baseSpeed = 26 + 36 * diff;
+    this.baseSpeed = (26 + 36 * diff) * spec.maxSpeed;
     this.boosting = inp.nitro && this.fuel > 0.5;
     if (this.boosting) {
-      this.fuel -= 26 * dt;
+      this.fuel -= 26 * spec.nitroDrain * dt;
       if (this.fuel <= 0) {
         this.fuel = 0;
         this.boosting = false;
       }
     } else {
-      this.fuel = Math.min(NITRO_MAX, this.fuel + 2.0 * dt);
+      this.fuel = Math.min(NITRO_MAX, this.fuel + 2.0 * spec.nitroRegen * dt);
     }
-    const target = this.baseSpeed * (this.boosting ? 1.26 : 1);
+    const target = this.baseSpeed * (this.boosting ? spec.nitroPower : 1);
     this.speed += (target - this.speed) * Math.min(1, dt * (this.boosting ? 2.4 : 1.1));
     if (this.speed < 12) this.speed = 12;
 
@@ -826,10 +961,12 @@ export class Game {
   // ------------------------------------------------------------------
   updateRain(dt, v) {
     const n = this.rainCount;
+    if (n <= 0) return;
+    const wc = this.weatherCfg;
     const pos = this.rainGeo.attributes.position.array;
     const drops = this.rainDrops;
-    const windX = -1.6;
-    const L = 0.032 + this.boostT * 0.035;
+    const windX = wc.rainWind;
+    const L = wc.rainLen + this.boostT * 0.035;
     for (let i = 0; i < n; i++) {
       const i4 = i * 4;
       let x = drops[i4];
@@ -866,9 +1003,9 @@ export class Game {
     const vel = this.sprayVel;
     const life = this.sprayLife;
 
-    if (this.state === 'playing') {
+    if (this.state === 'playing' && this.weatherCfg.spray > 0.001) {
       const speed01 = clamp((this.speed - 20) / 60, 0, 1);
-      this.sprayAcc += dt * (40 + speed01 * 110 + this.boostT * 80);
+      this.sprayAcc += dt * (40 + speed01 * 110 + this.boostT * 80) * (0.4 + this.weatherCfg.spray * 2.4);
       let guard = 0;
       while (this.sprayAcc >= 1 && guard < 12) {
         this.sprayAcc -= 1;
@@ -942,10 +1079,11 @@ export class Game {
     let bikeX = this.x;
     let leanTarget = 0;
     if (st === 'menu') {
-      bikeX = Math.sin(t * 0.7) * 1.25;
-      leanTarget = Math.cos(t * 0.7) * 0.35;
+      bikeX = Math.sin(t * 0.7) * 1.15;
+      leanTarget = Math.cos(t * 0.7) * 0.32;
     } else if (playing) {
-      leanTarget = clamp(this.vx / 6.2, -1, 1);
+      const steerSpan = 6.2 * this.bikeSpec.steer;
+      leanTarget = clamp(this.vx / steerSpan, -1, 1);
     } else if (st === 'crash' || st === 'gameover') {
       leanTarget = 1;
     }
@@ -956,19 +1094,48 @@ export class Game {
     bike.group.position.x = bikeX;
     bike.lean.rotation.z = -this.lean * 0.52;
     bike.lean.rotation.y = -this.lean * 0.12;
-    bike.chassis.position.y = playing || st === 'menu' ? Math.sin(t * 9) * (0.008 + 0.012 * this.boostT) : 0;
 
-    const scrollV = playing ? this.speed : st === 'menu' ? 15 : 0;
+    // gentle suspension bobbing over road bumps + quick "swap in" pop when changing bike
+    const swapK = this.bikeSwapT > 0 ? Math.pow(this.bikeSwapT / 0.4, 2) : 0;
+    if (this.bikeSwapT > 0) this.bikeSwapT = Math.max(0, this.bikeSwapT - dt);
+    const bob =
+      st === 'playing' || st === 'menu'
+        ? Math.sin(t * 9) * (0.006 + 0.014 * this.boostT) +
+          Math.sin(t * 21.7 + 1.3) * (0.004 + 0.01 * this.boostT) +
+          Math.sin(t * 3.1 + 0.4) * 0.004
+        : 0;
+    bike.chassis.position.y = bob;
+    bike.chassis.position.z = swapK * 0.42;
+    const swapScale = 1 + swapK * 0.05;
+    bike.chassis.scale.setScalar(swapScale);
+
+    const scrollV = playing ? this.speed : st === 'menu' ? 8 : 0;
     if (st !== 'paused' && st !== 'gameover') this.wheelAngle += (scrollV / 0.34) * dt;
     bike.wheelRear.rotation.x = -this.wheelAngle;
     bike.wheelFront.rotation.x = -this.wheelAngle * 0.94;
 
-    bike.tailMat.emissiveIntensity = 3.2 + this.boostT * 3.6;
-    bike.tailGlow.material.opacity = 0.8 + this.boostT * 0.2;
-    bike.tailGlow.scale.set(1.5 + this.boostT * 0.55, 0.72 + this.boostT * 0.3, 1);
+    // tail light LEDs, glow sprites (tail + exhaust flames) — scale with boost
+    bike.tailMat.emissiveIntensity = 2.8 + this.boostT * 3.8;
+    const glowBase = st === 'paused' ? 0 : this.boostT;
+    for (let i = 0; i < bike.tailGlows.length; i++) {
+      const g = bike.tailGlows[i];
+      const u = g.userData;
+      g.material.opacity = u.opacity + glowBase * 0.15;
+      g.scale.set(u.w * (1 + glowBase * 0.35), u.h * (1 + glowBase * 0.3), 1);
+    }
+    const flick = 1 + Math.sin(t * 43.0) * 0.07 + Math.sin(t * 27.3) * 0.05;
+    const flameOn = st === 'paused' ? 0.12 : 0.16 + this.boostT * 0.74;
+    const flameScale = 0.42 + this.boostT * 0.98;
+    for (let i = 0; i < bike.flames.length; i++) {
+      const f = bike.flames[i];
+      const u = f.userData;
+      f.material.opacity = flameOn * flick;
+      f.scale.set(u.w * flameScale * flick, u.h * flameScale * flick, 1);
+    }
 
     this.tailLight.position.set(bikeX, 1.1, 2.1);
     this.frontLight.position.set(bikeX, 1.4, -2.2);
+    this.bikeFill.position.set(bikeX + 1.4, 3.3 + bob * 2, 2.6);
 
     // ---- tokens animation ----
     for (let i = 0; i < this.tokens.length; i++) {
@@ -1018,11 +1185,31 @@ export class Game {
     const baseZ = portrait ? 8.6 : 5.9;
     const lookY = portrait ? 0.7 : 1.05;
     const lookZ = portrait ? -10 : -12;
-    const camX = bikeX * follow + sx;
-    const camY = baseY + sy - this.boostT * 0.06;
-    const camZ = baseZ + this.boostT * 0.45;
+    let camX = bikeX * follow + sx;
+    let camY = baseY + sy - this.boostT * 0.06;
+    let camZ = baseZ + this.boostT * 0.45;
+    let lookAtX = lookX + sx * 0.4;
+    let lookAtY = lookY + sy * 0.3;
+    // START screen: slow showcase sway with the bike framed in the free band
+    // (portrait: lower half below the title/selectors; landscape: right half)
+    if (st === 'menu') {
+      if (portrait) {
+        camX = bikeX * 0.78 + Math.sin(t * 0.33) * 0.5;
+        camY = 2.5 + Math.sin(t * 0.47 + 0.5) * 0.1;
+        camZ = 6.4 + Math.cos(t * 0.33) * 0.35;
+        lookAtX = bikeX * 0.42;
+        lookAtY = 2.0;
+      } else {
+        const off = -2.2;
+        camX = bikeX * 0.5 + off + Math.sin(t * 0.33) * 0.45;
+        camY = 2.6 + Math.sin(t * 0.47 + 0.5) * 0.1;
+        camZ = 5.9 + Math.cos(t * 0.33) * 0.35;
+        lookAtX = bikeX * 0.3 + off;
+        lookAtY = 1.15;
+      }
+    }
     this.camera.position.set(camX, camY, camZ);
-    this.camera.lookAt(lookX + sx * 0.4, lookY + sy * 0.3, lookZ);
+    this.camera.lookAt(lookAtX, lookAtY, lookZ);
 
     // ---- particles / weather ----
     const pdt = st === 'paused' || st === 'gameover' ? 0 : dt;
@@ -1077,7 +1264,7 @@ export class Game {
       if (iter >= 6) this.acc = 0;
     } else if (st === 'menu') {
       this.time += dt;
-      this.advanceWorld(dt, 15);
+      this.advanceWorld(dt, 8);
     } else if (st === 'crash') {
       this.crashT += dt;
       this.time += dt;

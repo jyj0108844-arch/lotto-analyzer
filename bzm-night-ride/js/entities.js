@@ -26,157 +26,550 @@ function limb(a, b, rTop, rBot, material) {
 }
 
 // ---------------------------------------------------------------------------
-// MOTORCYCLE (viewed from behind, forward = -Z)
+// MOTORCYCLE (viewed from behind, forward = -Z) — 3 original BZM models:
+//   supersport / naked / cruiser. Shared rear-view craft: sculpted treaded
+//   rear tyre + rim accent + brake disc, swingarm, BZM plate, LED tail light,
+//   exhaust flame sprites, articulated rider with BZM jacket emblem & helmet.
 // ---------------------------------------------------------------------------
-export function createBike(glowTex, plateTex, backTex) {
+export function createBike(glowTex, plateTex, backTex, variant = 'supersport') {
   const root = new THREE.Group();
   const lean = new THREE.Group();
   root.add(lean);
   const chassis = new THREE.Group();
   lean.add(chassis);
 
-  const carbon = new THREE.MeshStandardMaterial({ color: 0x181c24, metalness: 0.72, roughness: 0.3, envMapIntensity: 1.25 });
-  const matte = new THREE.MeshStandardMaterial({ color: 0x0b0d12, metalness: 0.35, roughness: 0.62 });
-  const silver = new THREE.MeshStandardMaterial({ color: 0xd8dee8, metalness: 0.92, roughness: 0.22, envMapIntensity: 1.5 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x050506, metalness: 0.0, roughness: 0.95 });
-  const rim = new THREE.MeshStandardMaterial({ color: 0x6a727d, metalness: 0.95, roughness: 0.25, envMapIntensity: 1.4 });
-  const jacket = new THREE.MeshStandardMaterial({ color: 0x0e1117, metalness: 0.1, roughness: 0.62 });
+  // ---- shared materials ---------------------------------------------------
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x070709, metalness: 0.0, roughness: 0.93 });
+  const rubberLite = new THREE.MeshStandardMaterial({ color: 0x17181d, metalness: 0.05, roughness: 0.82 });
+  const matte = new THREE.MeshStandardMaterial({ color: 0x0a0c11, metalness: 0.32, roughness: 0.62 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc4ccd8, metalness: 0.95, roughness: 0.2, envMapIntensity: 1.55 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xd2d9e4, metalness: 1.0, roughness: 0.16, envMapIntensity: 1.4 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2a2f38, metalness: 0.86, roughness: 0.34, envMapIntensity: 1.25 });
+  const discMat = new THREE.MeshStandardMaterial({ color: 0x8f98a6, metalness: 0.95, roughness: 0.3, envMapIntensity: 1.3 });
+  const jacket = new THREE.MeshStandardMaterial({ color: 0x10131a, metalness: 0.12, roughness: 0.58 });
+  const seam = new THREE.MeshStandardMaterial({ color: 0x2c3442, metalness: 0.22, roughness: 0.5 });
   const pants = new THREE.MeshStandardMaterial({ color: 0x090b0f, metalness: 0.05, roughness: 0.8 });
-  const helmetMat = new THREE.MeshStandardMaterial({ color: 0x07080b, metalness: 0.45, roughness: 0.14, envMapIntensity: 1.4 });
-  const red = new THREE.MeshStandardMaterial({ color: 0xe11d48, emissive: 0xe11d48, emissiveIntensity: 0.35, roughness: 0.35, metalness: 0.4 });
-  const amber = new THREE.MeshStandardMaterial({ color: 0x2a1400, emissive: 0xff8a1a, emissiveIntensity: 1.6, roughness: 0.4 });
-  const cyanBit = new THREE.MeshStandardMaterial({ color: 0x083a44, emissive: 0x22d3ee, emissiveIntensity: 2.2, roughness: 0.3 });
-  const exhaustMat = new THREE.MeshStandardMaterial({ color: 0x4a4f57, metalness: 0.95, roughness: 0.28, envMapIntensity: 1.3 });
+  const helmetMat = new THREE.MeshStandardMaterial({ color: 0x07080c, metalness: 0.55, roughness: 0.1, envMapIntensity: 1.7 });
+  const amber = new THREE.MeshStandardMaterial({ color: 0x2a1400, emissive: 0xff8a1a, emissiveIntensity: 1.7, roughness: 0.4 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0x2a0207, emissive: 0xff1f3a, emissiveIntensity: 3.4, roughness: 0.3 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x060b12, metalness: 0.9, roughness: 0.07, envMapIntensity: 1.7 });
+  const visorMat = new THREE.MeshStandardMaterial({
+    color: 0x0a1a24,
+    emissive: 0x66d6f5,
+    emissiveIntensity: 0.55,
+    metalness: 0.9,
+    roughness: 0.06,
+    envMapIntensity: 1.8,
+  });
 
-  function makeWheel(r, w) {
+  const box = (w, h, d, mat) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const cyl = (rt, rb, h, mat, seg = 14) => new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+  const add = (mesh, x, y, z, rx = 0, ry = 0, rz = 0, parent = chassis) => {
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    parent.add(mesh);
+    return mesh;
+  };
+  const addLimb = (a, b, rA, rB, mat, parent = chassis) => {
+    const m = limb(a, b, rA, rB, mat);
+    parent.add(m);
+    return m;
+  };
+  const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+  // ---- glow sprite collectors ---------------------------------------------
+  const tailGlows = [];
+  const addTailGlow = (x, y, z, w, h, color = 0xff2540, opacity = 0.85) => {
+    const s = sprite(glowTex, color, w, h, opacity);
+    s.position.set(x, y, z);
+    s.userData = { w, h, opacity };
+    chassis.add(s);
+    tailGlows.push(s);
+    return s;
+  };
+  const flames = [];
+  const addFlame = (x, y, z, w = 0.5, h = 0.5, color = 0xff8a3a, opacity = 0.55) => {
+    const s = sprite(glowTex, color, w, h, opacity);
+    s.position.set(x, y, z);
+    s.userData = { w, h, opacity };
+    chassis.add(s);
+    flames.push(s);
+    return s;
+  };
+
+  // ---- rear wheel with sculpted tread, rim accent & brake disc ------------
+  function makeWheel(r, w, rimMat, accentMat) {
     const g = new THREE.Group();
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 22), rubber);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 26), rubber);
     tire.rotation.z = Math.PI / 2;
     g.add(tire);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.012, 14), rim);
+    for (const s of [-1, 1]) {
+      const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.99, r * 0.9, w * 0.1, 26), rubber);
+      shoulder.rotation.z = Math.PI / 2;
+      shoulder.position.x = s * (w * 0.5 + 0.004);
+      g.add(shoulder);
+    }
+    // sculpted tread blocks around the circumference
+    const treadN = 20;
+    for (let i = 0; i < treadN; i++) {
+      const a = (i / treadN) * Math.PI * 2;
+      const blk = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.032, r * 0.17), rubberLite);
+      blk.position.set(0, Math.cos(a) * (r + 0.006), Math.sin(a) * (r + 0.006));
+      blk.rotation.x = a;
+      g.add(blk);
+    }
+    // rim barrel + 5 spokes + lip + accent ring
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.026, 18), rimMat);
     hub.rotation.z = Math.PI / 2;
     g.add(hub);
     for (let i = 0; i < 5; i++) {
-      const sp = new THREE.Mesh(new THREE.BoxGeometry(w + 0.014, r * 1.76, 0.045), rim);
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(w + 0.032, r * 1.78, 0.05), rimMat);
       sp.rotation.x = (i * Math.PI) / 5;
       g.add(sp);
     }
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(r * 0.86, 0.018, 6, 24), silver);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(r * 0.87, 0.02, 6, 26), rimMat);
     lip.rotation.y = Math.PI / 2;
     g.add(lip);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.7, 0.014, 6, 26), accentMat);
+    ring.rotation.y = Math.PI / 2;
+    g.add(ring);
+    // brake disc + caliper hint (right side)
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.46, r * 0.46, 0.012, 20), discMat);
+    disc.rotation.z = Math.PI / 2;
+    disc.position.x = w * 0.5 + 0.012;
+    g.add(disc);
+    const discIn = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, 0.022, 14), darkMetal);
+    discIn.rotation.z = Math.PI / 2;
+    discIn.position.x = w * 0.5 + 0.024;
+    g.add(discIn);
+    const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.08), darkMetal);
+    caliper.position.set(w * 0.5 + 0.03, r * 0.2, -r * 0.36);
+    g.add(caliper);
     return g;
   }
 
-  const wheelRear = makeWheel(0.34, 0.24);
-  wheelRear.position.set(0, 0.34, 0.72);
-  chassis.add(wheelRear);
-  const wheelFront = makeWheel(0.32, 0.17);
-  wheelFront.position.set(0, 0.32, -0.74);
-  chassis.add(wheelFront);
-
-  const box = (w, h, d, mat) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  const cyl = (rt, rb, h, mat, seg = 12) => new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
-  const add = (mesh, x, y, z, rx = 0, ry = 0, rz = 0) => {
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, rz);
-    chassis.add(mesh);
-    return mesh;
+  const addPlate = (x, y, z, rx, w = 0.27, h = 0.135) => {
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: plateTex, toneMapped: false })
+    );
+    plate.position.set(x, y, z);
+    plate.rotation.x = rx;
+    chassis.add(plate);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, h + 0.04, 0.014), matte);
+    frame.position.set(x, y, z - 0.009);
+    frame.rotation.x = rx;
+    chassis.add(frame);
+    return plate;
   };
 
-  // swingarm + engine block
-  add(box(0.44, 0.07, 0.62, rim), 0, 0.42, 0.36);
-  add(box(0.42, 0.4, 0.6, matte), 0, 0.58, 0.05);
-  // side fairings
-  add(box(0.07, 0.36, 0.86, carbon), 0.26, 0.78, -0.08, 0.08, 0, -0.18);
-  add(box(0.07, 0.36, 0.86, carbon), -0.26, 0.78, -0.08, 0.08, 0, 0.18);
-  // red accent stripes
-  add(box(0.075, 0.045, 0.56, red), 0.286, 0.86, -0.12, 0.08, 0, -0.18);
-  add(box(0.075, 0.045, 0.56, red), -0.286, 0.86, -0.12, 0.08, 0, 0.18);
+  // ---- articulated rider (shared, posture passed per bike) ----------------
+  function addRider(o) {
+    const rider = new THREE.Group();
+    rider.position.set(o.pos[0], o.pos[1], o.pos[2]);
+    rider.rotation.x = o.tilt;
+    chassis.add(rider);
 
-  // tail cowl / tip / seat / tank
-  add(box(0.46, 0.2, 0.68, carbon), 0, 0.88, 0.6, -0.12, 0, 0);
-  add(box(0.34, 0.12, 0.28, carbon), 0, 1.0, 0.92, -0.28, 0, 0);
-  add(box(0.36, 0.08, 0.42, matte), 0, 1.03, 0.35, -0.06, 0, 0);
-  add(box(0.44, 0.27, 0.52, carbon), 0, 0.98, -0.12, 0.14, 0, 0);
-  add(box(0.455, 0.05, 0.5, silver), 0, 0.985, -0.14, 0.14, 0, 0);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.42, 6, 16), jacket);
+    torso.position.set(0, 0.3, 0);
+    torso.scale.set(1.06, 1, 0.84);
+    rider.add(torso);
 
-  // rear hugger + plate
-  add(box(0.3, 0.05, 0.36, matte), 0, 0.72, 0.82, 0.35, 0, 0);
-  const plate = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.27, 0.135),
-    new THREE.MeshBasicMaterial({ map: plateTex, toneMapped: false })
-  );
-  add(plate, 0, 0.82, 1.06, -0.25, 0, 0);
+    // jacket seams + accent yoke
+    const zip = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.48, 0.02), seam);
+    zip.position.set(0, 0.28, 0.172);
+    rider.add(zip);
+    const waist = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.02, 0.02), seam);
+    waist.position.set(0, 0.1, 0.162);
+    rider.add(waist);
+    const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.032, 0.03), o.accentMat);
+    yoke.position.set(0, 0.545, 0.14);
+    rider.add(yoke);
 
-  // tail light + glow
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0x2a0207, emissive: 0xff1f3a, emissiveIntensity: 3.4, roughness: 0.3 });
-  add(box(0.28, 0.06, 0.05, tailMat), 0, 1.0, 1.075, -0.28, 0, 0);
-  add(box(0.05, 0.03, 0.03, amber), 0.2, 0.9, 1.0, -0.12, 0, 0);
-  add(box(0.05, 0.03, 0.03, amber), -0.2, 0.9, 1.0, -0.12, 0, 0);
-  const tailGlow = sprite(glowTex, 0xff2540, 1.5, 0.72, 0.85);
-  tailGlow.position.set(0, 1.0, 1.16);
-  chassis.add(tailGlow);
+    // BZM emblem on the back
+    const back = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.27, 0.135),
+      new THREE.MeshBasicMaterial({ map: backTex, transparent: true, depthWrite: false, toneMapped: false })
+    );
+    back.position.set(0, 0.36, 0.18);
+    rider.add(back);
 
-  // exhausts
-  add(cyl(0.06, 0.08, 0.5, exhaustMat, 12), 0.21, 0.55, 0.88, Math.PI / 2 - 0.32, 0, 0);
-  add(cyl(0.06, 0.08, 0.5, exhaustMat, 12), -0.21, 0.55, 0.88, Math.PI / 2 - 0.32, 0, 0);
-  const exGlow = sprite(glowTex, 0xff7a2a, 0.42, 0.42, 0.32);
-  exGlow.position.set(0.21, 0.63, 1.14);
-  chassis.add(exGlow);
-  const exGlow2 = exGlow.clone();
-  exGlow2.position.x = -0.21;
-  chassis.add(exGlow2);
+    // articulated shoulders + accent epaulette
+    for (const s of [1, -1]) {
+      const sh = new THREE.Mesh(new THREE.SphereGeometry(0.092, 12, 10), jacket);
+      sh.position.set(s * o.shoulder[0], o.shoulder[1], o.shoulder[2]);
+      sh.scale.set(1.05, 0.92, 1);
+      chassis.add(sh);
+      const patch = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.02, 0.07), o.accentMat);
+      patch.position.set(s * (o.shoulder[0] + 0.01), o.shoulder[1] + 0.083, o.shoulder[2]);
+      patch.rotation.z = -s * 0.25;
+      chassis.add(patch);
+    }
 
-  // windscreen + handlebar
-  add(box(0.34, 0.26, 0.03, new THREE.MeshStandardMaterial({ color: 0x060b12, metalness: 0.85, roughness: 0.08, envMapIntensity: 1.5 })), 0, 1.24, -0.5, 0.5, 0, 0);
-  add(cyl(0.022, 0.022, 0.72, matte, 8), 0, 1.04, -0.4, 0, 0, Math.PI / 2);
+    // arms
+    for (const s of [1, -1]) {
+      const sh = v3(s * o.shoulder[0], o.shoulder[1], o.shoulder[2]);
+      const el = v3(s * o.elbow[0], o.elbow[1], o.elbow[2]);
+      const gr = v3(s * o.grip[0], o.grip[1], o.grip[2]);
+      chassis.add(limb(sh, el, 0.066, 0.056, jacket));
+      chassis.add(limb(el, gr, 0.054, 0.045, jacket));
+      const elbowPad = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 6), seam);
+      elbowPad.position.copy(el);
+      chassis.add(elbowPad);
+      const glove = new THREE.Mesh(new THREE.SphereGeometry(0.056, 10, 8), matte);
+      glove.position.copy(gr);
+      chassis.add(glove);
+    }
 
-  // rider torso
-  const rider = new THREE.Group();
-  rider.position.set(0, 1.1, 0.34);
-  rider.rotation.x = -0.42;
-  chassis.add(rider);
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.42, 6, 14), jacket);
-  torso.position.set(0, 0.3, 0);
-  torso.scale.set(1.05, 1, 0.82);
-  rider.add(torso);
-  const back = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.26, 0.13),
-    new THREE.MeshBasicMaterial({ map: backTex, transparent: true, depthWrite: false, toneMapped: false })
-  );
-  back.position.set(0, 0.36, 0.176);
-  rider.add(back);
+    // legs, knee pads, boots on pegs
+    for (const s of [1, -1]) {
+      const hip = v3(s * o.hip[0], o.hip[1], o.hip[2]);
+      const knee = v3(s * o.knee[0], o.knee[1], o.knee[2]);
+      const foot = v3(s * o.foot[0], o.foot[1], o.foot[2]);
+      chassis.add(limb(hip, knee, 0.09, 0.074, pants));
+      chassis.add(limb(knee, foot, 0.068, 0.056, pants));
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), pants);
+      pad.position.copy(knee);
+      chassis.add(pad);
+      const kneeCap = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.08), seam);
+      kneeCap.position.set(knee.x, knee.y + 0.048, knee.z + 0.04);
+      kneeCap.rotation.x = 0.5;
+      chassis.add(kneeCap);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.09, 0.27), matte);
+      boot.position.set(foot.x, foot.y - 0.015, foot.z + 0.03);
+      chassis.add(boot);
+      const bootToe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.1), seam);
+      bootToe.position.set(foot.x, foot.y + 0.005, foot.z + 0.16);
+      chassis.add(bootToe);
+      const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 8), steel);
+      peg.rotation.z = Math.PI / 2;
+      peg.position.set(foot.x - s * 0.02, foot.y - 0.085, foot.z + 0.02);
+      chassis.add(peg);
+    }
 
-  // helmet
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), helmetMat);
-  helmet.position.set(0, 1.9, 0.02);
-  helmet.scale.set(1, 1.02, 1.1);
-  chassis.add(helmet);
-  const helmDot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.022, 0.02), cyanBit);
-  helmDot.position.set(0, 1.87, 0.205);
-  chassis.add(helmDot);
-
-  // arms
-  for (const s of [1, -1]) {
-    const sh = new THREE.Vector3(s * 0.23, 1.68, 0.12);
-    const el = new THREE.Vector3(s * 0.33, 1.34, -0.12);
-    const gr = new THREE.Vector3(s * 0.36, 1.04, -0.36);
-    chassis.add(limb(sh, el, 0.062, 0.055, jacket));
-    chassis.add(limb(el, gr, 0.052, 0.044, jacket));
-    const glove = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), matte);
-    glove.position.copy(gr);
-    chassis.add(glove);
+    // helmet: glossy shell, accent crown stripe, rear spoiler, visor glint
+    const hg = new THREE.Group();
+    hg.position.set(o.helmet[0], o.helmet[1], o.helmet[2]);
+    chassis.add(hg);
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 16), helmetMat);
+    shell.scale.set(1, 1.03, 1.13);
+    hg.add(shell);
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.022, 0.31), o.accentMat);
+    crown.position.set(0, 0.165, -0.015);
+    hg.add(crown);
+    const rearStripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.022, 0.07), o.accentMat);
+    rearStripe.position.set(0, 0.13, 0.14);
+    rearStripe.rotation.x = 0.6;
+    hg.add(rearStripe);
+    const spoiler = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.032, 0.08), o.bodyMat);
+    spoiler.position.set(0, 0.078, 0.178);
+    spoiler.rotation.x = 0.52;
+    hg.add(spoiler);
+    for (const s of [1, -1]) {
+      const glint = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.05, 0.115), visorMat);
+      glint.position.set(s * 0.142, 0.004, 0.03);
+      glint.rotation.y = s * 0.92;
+      hg.add(glint);
+    }
+    return rider;
   }
-  // legs
-  for (const s of [1, -1]) {
-    const hip = new THREE.Vector3(s * 0.17, 1.07, 0.42);
-    const knee = new THREE.Vector3(s * 0.35, 0.78, -0.04);
-    const foot = new THREE.Vector3(s * 0.31, 0.47, 0.2);
-    chassis.add(limb(hip, knee, 0.085, 0.07, pants));
-    chassis.add(limb(knee, foot, 0.066, 0.055, pants));
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.24), matte);
-    boot.position.set(s * 0.31, 0.44, 0.14);
-    chassis.add(boot);
+
+  // ---- model build --------------------------------------------------------
+  let wheelRear;
+  let wheelFront;
+
+  if (variant === 'naked') {
+    // ===== NAKED — gunmetal + electric cyan, exposed trellis, upright rider ==
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3a414c, metalness: 0.86, roughness: 0.3, envMapIntensity: 1.35 });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: 0x0b5563,
+      emissive: 0x22d3ee,
+      emissiveIntensity: 1.25,
+      metalness: 0.4,
+      roughness: 0.3,
+    });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x4d5663, metalness: 0.9, roughness: 0.32, envMapIntensity: 1.3 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x9aa3b0, metalness: 0.95, roughness: 0.22, envMapIntensity: 1.5 });
+
+    wheelRear = makeWheel(0.34, 0.22, rimMat, accentMat);
+    wheelRear.position.set(0, 0.34, 0.72);
+    chassis.add(wheelRear);
+    wheelFront = makeWheel(0.32, 0.15, rimMat, accentMat);
+    wheelFront.position.set(0, 0.32, -0.74);
+    chassis.add(wheelFront);
+
+    // forks
+    for (const s of [-1, 1]) {
+      addLimb(v3(s * 0.125, 1.04, -0.46), v3(s * 0.11, 0.32, -0.74), 0.038, 0.032, steel);
+    }
+    // wide flat handlebar + grips + bar-end mirrors
+    add(cyl(0.022, 0.022, 0.84, matte, 8), 0, 1.18, -0.34, 0, 0, Math.PI / 2);
+    for (const s of [-1, 1]) {
+      add(cyl(0.032, 0.032, 0.13, matte, 8), s * 0.42, 1.18, -0.34, 0, 0, Math.PI / 2);
+      addLimb(v3(s * 0.43, 1.18, -0.34), v3(s * 0.46, 1.27, -0.37), 0.012, 0.012, darkMetal);
+      add(box(0.1, 0.06, 0.02, darkMetal), s * 0.47, 1.29, -0.375, 0.12, s * 0.25, s * 0.15);
+    }
+    // round headlight + tiny fly screen
+    add(cyl(0.115, 0.13, 0.12, bodyMat, 18), 0, 1.13, -0.55, Math.PI / 2, 0, 0);
+    add(
+      cyl(
+        0.095,
+        0.095,
+        0.02,
+        new THREE.MeshStandardMaterial({ color: 0xfff3d4, emissive: 0xfff0cf, emissiveIntensity: 1.9 }),
+        18
+      ),
+      0,
+      1.13,
+      -0.615,
+      Math.PI / 2,
+      0,
+      0
+    );
+    add(box(0.24, 0.1, 0.02, glassMat), 0, 1.27, -0.5, 0.6, 0, 0);
+
+    // exposed trellis frame
+    for (const s of [-1, 1]) {
+      addLimb(v3(s * 0.14, 0.98, -0.36), v3(s * 0.25, 0.56, 0.22), 0.028, 0.028, frameMat);
+      addLimb(v3(s * 0.14, 0.98, -0.36), v3(s * 0.23, 0.6, -0.02), 0.024, 0.024, frameMat);
+      addLimb(v3(s * 0.24, 0.92, -0.12), v3(s * 0.24, 0.58, 0.2), 0.024, 0.024, frameMat);
+      addLimb(v3(s * 0.25, 0.56, 0.22), v3(s * 0.19, 0.84, 0.56), 0.026, 0.026, frameMat);
+      addLimb(v3(s * 0.24, 0.92, -0.12), v3(s * 0.2, 0.82, 0.5), 0.022, 0.022, frameMat);
+      addLimb(v3(s * 0.25, 0.56, 0.22), v3(s * 0.2, 0.42, 0.4), 0.03, 0.03, frameMat);
+    }
+    addLimb(v3(0, 1.0, -0.36), v3(0, 0.6, 0.16), 0.045, 0.045, frameMat);
+
+    // exposed engine + cooling fins
+    add(box(0.4, 0.42, 0.54, darkMetal), 0, 0.6, 0.02);
+    for (let k = 0; k < 4; k++) add(box(0.46, 0.022, 0.42, steel), 0, 0.68 + k * 0.055, -0.02);
+
+    // swingarm
+    for (const s of [-1, 1]) add(box(0.055, 0.1, 0.66, frameMat), s * 0.2, 0.42, 0.38, -0.04, 0, 0);
+    add(box(0.04, 0.02, 0.6, steel), 0.24, 0.43, 0.38, -0.04, 0, 0);
+
+    // tank with bevel + cyan stripe
+    add(box(0.45, 0.27, 0.56, bodyMat), 0, 0.99, -0.1, 0.08, 0, 0);
+    add(box(0.3, 0.1, 0.46, bodyMat), 0, 1.15, -0.1, 0.08, 0, 0);
+    add(box(0.08, 0.02, 0.44, accentMat), 0, 1.207, -0.1, 0.08, 0, 0);
+
+    // seat + compact tail with cyan under-trim
+    add(box(0.32, 0.08, 0.46, matte), 0, 1.03, 0.34, -0.05, 0, 0);
+    add(box(0.3, 0.13, 0.36, bodyMat), 0, 1.0, 0.68, -0.2, 0, 0);
+    add(box(0.31, 0.03, 0.3, accentMat), 0, 0.925, 0.7, -0.2, 0, 0);
+
+    // compact split LED tail lights
+    for (const s of [-1, 1]) {
+      add(box(0.11, 0.05, 0.045, tailMat), s * 0.105, 1.0, 0.93, -0.22, 0, s * 0.1);
+      addTailGlow(s * 0.105, 1.0, 0.99, 0.5, 0.32, 0xff2540, 0.68);
+      add(box(0.045, 0.03, 0.03, amber), s * 0.19, 0.86, 0.86, -0.15, 0, 0);
+    }
+    // hugger + plate
+    add(box(0.28, 0.05, 0.32, matte), 0, 0.7, 0.84, 0.34, 0, 0);
+    addPlate(0, 0.8, 1.0, -0.3);
+
+    // twin compact underbelly exhausts
+    const exA = Math.PI / 2 - 0.16;
+    for (const s of [-1, 1]) {
+      add(cyl(0.062, 0.078, 0.36, rimMat, 12), s * 0.24, 0.42, 0.6, exA, 0, 0);
+      add(cyl(0.082, 0.082, 0.045, darkMetal, 12), s * 0.24, 0.447, 0.768, exA, 0, 0);
+      addFlame(s * 0.24, 0.47, 0.86, 0.42, 0.42, 0xff8a3a);
+    }
+
+    addRider({
+      pos: [0, 1.06, 0.34],
+      tilt: -0.16,
+      shoulder: [0.225, 1.55, 0.26],
+      elbow: [0.38, 1.26, -0.04],
+      grip: [0.42, 1.18, -0.34],
+      hip: [0.17, 1.06, 0.4],
+      knee: [0.35, 0.8, 0.0],
+      foot: [0.31, 0.5, 0.2],
+      helmet: [0, 1.86, 0.19],
+      accentMat,
+      bodyMat,
+    });
+  } else if (variant === 'cruiser') {
+    // ===== CRUISER — gloss black + brushed gold, low & wide, relaxed rider ===
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0a0b0e, metalness: 0.7, roughness: 0.14, envMapIntensity: 1.65 });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: 0xd4af37,
+      metalness: 0.92,
+      roughness: 0.34,
+      envMapIntensity: 1.12,
+      emissive: 0x4a3608,
+      emissiveIntensity: 0.32,
+    });
+    const leather = new THREE.MeshStandardMaterial({ color: 0x15100c, metalness: 0.1, roughness: 0.78 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xcfc6ae, metalness: 0.95, roughness: 0.2, envMapIntensity: 1.55 });
+
+    wheelRear = makeWheel(0.35, 0.3, rimMat, accentMat);
+    wheelRear.position.set(0, 0.35, 0.74);
+    chassis.add(wheelRear);
+    wheelFront = makeWheel(0.34, 0.16, rimMat, accentMat);
+    wheelFront.position.set(0, 0.34, -0.78);
+    chassis.add(wheelFront);
+
+    // long raked chrome forks
+    for (const s of [-1, 1]) {
+      addLimb(v3(s * 0.14, 1.08, -0.38), v3(s * 0.12, 0.34, -0.78), 0.042, 0.036, chrome);
+    }
+    // wide swept handlebars + grips + bar-end mirrors
+    add(cyl(0.024, 0.024, 0.56, matte, 8), 0, 1.18, -0.36, 0, 0, Math.PI / 2);
+    for (const s of [-1, 1]) {
+      addLimb(v3(s * 0.26, 1.18, -0.36), v3(s * 0.47, 1.1, -0.14), 0.026, 0.03, darkMetal);
+      addLimb(v3(s * 0.47, 1.1, -0.14), v3(s * 0.52, 1.085, -0.01), 0.036, 0.036, matte);
+      addLimb(v3(s * 0.49, 1.1, -0.09), v3(s * 0.5, 1.24, -0.11), 0.01, 0.01, darkMetal);
+      add(cyl(0.055, 0.055, 0.02, chrome, 14), s * 0.5, 1.245, -0.115, Math.PI / 2, 0, s * 0.4);
+    }
+
+    // low spine frame + V-twin with chrome cooling fins
+    addLimb(v3(0, 1.02, -0.44), v3(0, 0.6, 0.34), 0.05, 0.05, darkMetal);
+    add(box(0.36, 0.34, 0.44, darkMetal), 0, 0.55, 0.04);
+    add(box(0.3, 0.24, 0.22, darkMetal), 0, 0.79, -0.1, 0.35, 0, 0);
+    add(box(0.3, 0.24, 0.22, darkMetal), 0, 0.79, 0.17, -0.35, 0, 0);
+    for (let k = 0; k < 5; k++) add(box(0.38, 0.02, 0.06, chrome), 0, 0.62 + k * 0.05, -0.06);
+    for (const s of [-1, 1]) add(box(0.06, 0.1, 0.72, darkMetal), s * 0.19, 0.42, 0.4, -0.03, 0, 0);
+
+    // long low tank + gold stripe
+    add(box(0.44, 0.25, 0.64, bodyMat), 0, 0.97, -0.14, 0.07, 0, 0);
+    add(box(0.1, 0.022, 0.6, accentMat), 0, 1.102, -0.14, 0.07, 0, 0);
+    // low seat + pillion pad
+    add(box(0.37, 0.1, 0.5, leather), 0, 0.9, 0.36, -0.03, 0, 0);
+    add(box(0.32, 0.07, 0.26, leather), 0, 0.93, 0.8, -0.1, 0, 0);
+
+    // rear fender arc (gloss + gold trim)
+    add(box(0.42, 0.06, 0.5, bodyMat), 0, 0.87, 0.78, -0.08, 0, 0);
+    add(box(0.42, 0.06, 0.42, bodyMat), 0, 0.74, 1.06, 0.5, 0, 0);
+    add(box(0.43, 0.025, 0.44, accentMat), 0, 0.775, 1.07, 0.5, 0, 0);
+
+    // twin saddlebags with gold trim, buckles and indicators
+    for (const s of [-1, 1]) {
+      add(box(0.17, 0.38, 0.54, leather), s * 0.43, 0.7, 0.68, 0.02, 0, 0);
+      add(box(0.175, 0.04, 0.55, accentMat), s * 0.43, 0.83, 0.68, 0.02, 0, 0);
+      add(box(0.02, 0.07, 0.09, accentMat), s * 0.52, 0.76, 0.86, 0, 0, 0);
+      add(box(0.05, 0.03, 0.03, amber), s * 0.43, 0.88, 0.965, 0, 0, 0);
+    }
+
+    // classic horizontal LED strip tail light + gloss housing with gold trim
+    add(box(0.38, 0.1, 0.05, bodyMat), 0, 0.93, 1.12, -0.1, 0, 0);
+    add(box(0.4, 0.02, 0.055, accentMat), 0, 0.988, 1.12, -0.1, 0, 0);
+    add(box(0.32, 0.055, 0.04, tailMat), 0, 0.93, 1.15, -0.1, 0, 0);
+    addTailGlow(0, 0.93, 1.2, 1.15, 0.4, 0xff2540, 0.66);
+    addPlate(0, 0.62, 1.17, -0.1, 0.3, 0.15);
+
+    // wide rounded dual chrome exhausts with gold bands
+    const exA = Math.PI / 2 - 0.07;
+    for (const s of [-1, 1]) {
+      add(cyl(0.07, 0.092, 0.72, chrome, 16), s * 0.31, 0.36, 0.64, exA, 0, 0);
+      add(cyl(0.095, 0.095, 0.05, accentMat, 16), s * 0.31, 0.379, 0.9, exA, 0, 0);
+      add(cyl(0.076, 0.076, 0.03, matte, 14), s * 0.31, 0.386, 1.01, exA, 0, 0);
+      addFlame(s * 0.31, 0.42, 1.08, 0.46, 0.46, 0xff8a3a);
+    }
+
+    addRider({
+      pos: [0, 1.0, 0.42],
+      tilt: 0.02,
+      shoulder: [0.23, 1.5, 0.43],
+      elbow: [0.42, 1.27, 0.22],
+      grip: [0.49, 1.1, -0.07],
+      hip: [0.18, 1.0, 0.46],
+      knee: [0.36, 0.78, 0.12],
+      foot: [0.34, 0.48, -0.12],
+      helmet: [0, 1.82, 0.43],
+      accentMat,
+      bodyMat,
+    });
+  } else {
+    // ===== SUPERSPORT — matte carbon + racing red, sharp fairing, tucked rider
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x171b24, metalness: 0.78, roughness: 0.27, envMapIntensity: 1.35 });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: 0xe11d48,
+      metalness: 0.55,
+      roughness: 0.3,
+      emissive: 0xe11d48,
+      emissiveIntensity: 0.5,
+    });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x7f8792, metalness: 0.95, roughness: 0.22, envMapIntensity: 1.5 });
+    const tiTipMat = new THREE.MeshStandardMaterial({
+      color: 0x3d5bd8,
+      metalness: 0.95,
+      roughness: 0.22,
+      emissive: 0x1b3bb0,
+      emissiveIntensity: 0.45,
+      envMapIntensity: 1.5,
+    });
+
+    wheelRear = makeWheel(0.35, 0.27, rimMat, accentMat);
+    wheelRear.position.set(0, 0.35, 0.74);
+    chassis.add(wheelRear);
+    wheelFront = makeWheel(0.33, 0.16, rimMat, accentMat);
+    wheelFront.position.set(0, 0.33, -0.76);
+    chassis.add(wheelFront);
+
+    // forks + clip-on handlebar
+    for (const s of [-1, 1]) {
+      addLimb(v3(s * 0.13, 1.02, -0.5), v3(s * 0.11, 0.33, -0.76), 0.036, 0.03, steel);
+    }
+    add(cyl(0.022, 0.022, 0.68, matte, 8), 0, 1.04, -0.44, 0, 0, Math.PI / 2);
+
+    // twin swingarm + chain hint + engine
+    for (const s of [-1, 1]) add(box(0.055, 0.11, 0.7, darkMetal), s * 0.2, 0.43, 0.4, -0.06, 0, 0);
+    add(box(0.05, 0.02, 0.62, steel), 0.24, 0.44, 0.4, -0.06, 0, 0);
+    add(box(0.42, 0.42, 0.58, matte), 0, 0.6, 0.02);
+
+    // full fairing side panels + red blade + belly pan
+    for (const s of [-1, 1]) {
+      add(box(0.075, 0.34, 0.9, bodyMat), s * 0.265, 0.8, -0.06, 0.1, 0, -s * 0.22);
+      add(box(0.085, 0.055, 0.66, accentMat), s * 0.285, 0.9, -0.14, 0.1, 0, -s * 0.22);
+      add(box(0.06, 0.14, 0.6, accentMat), s * 0.22, 0.5, -0.05, 0, 0, -s * 0.08);
+    }
+    // sharp tail cowl + tip + red top stripe
+    add(box(0.44, 0.19, 0.62, bodyMat), 0, 0.93, 0.62, -0.16, 0, 0);
+    add(box(0.3, 0.11, 0.3, bodyMat), 0, 1.05, 0.96, -0.32, 0, 0);
+    add(box(0.22, 0.025, 0.26, accentMat), 0, 1.125, 0.94, -0.32, 0, 0);
+    // seat
+    add(box(0.34, 0.075, 0.4, matte), 0, 1.035, 0.36, -0.06, 0, 0);
+    // fuel tank + red top stripe
+    add(box(0.46, 0.27, 0.52, bodyMat), 0, 1.0, -0.12, 0.14, 0, 0);
+    add(box(0.1, 0.02, 0.48, accentMat), 0, 1.143, -0.12, 0.14, 0, 0);
+    // dark windscreen
+    add(box(0.32, 0.25, 0.03, glassMat), 0, 1.27, -0.5, 0.52, 0, 0);
+
+    // V / wing LED tail light
+    for (const s of [-1, 1]) {
+      add(box(0.17, 0.045, 0.045, tailMat), s * 0.075, 1.03, 1.065, -0.3, 0, s * 0.26);
+      add(box(0.05, 0.03, 0.03, amber), s * 0.225, 0.925, 1.02, -0.14, 0, 0);
+    }
+    add(box(0.07, 0.065, 0.05, tailMat), 0, 0.985, 1.07, -0.3, 0, 0);
+    addTailGlow(0, 1.02, 1.12, 1.0, 0.46, 0xff2540, 0.62);
+
+    // rear hugger + BZM plate
+    add(box(0.3, 0.05, 0.34, matte), 0, 0.74, 0.86, 0.35, 0, 0);
+    addPlate(0, 0.84, 1.08, -0.24);
+
+    // high single-side titanium exhaust with blue heat tint
+    const exAngle = Math.PI / 2 - 0.5;
+    const exDir = v3(0, Math.sin(0.5), Math.cos(0.5));
+    add(cyl(0.06, 0.082, 0.5, rimMat, 14), 0.25, 0.72, 0.82, exAngle, 0, 0);
+    const tipPos = v3(0.25, 0.72, 0.82).addScaledVector(exDir, 0.21);
+    add(cyl(0.085, 0.085, 0.1, tiTipMat, 14), tipPos.x, tipPos.y, tipPos.z, exAngle, 0, 0);
+    const bore = tipPos.clone().addScaledVector(exDir, 0.055);
+    add(cyl(0.066, 0.066, 0.02, matte, 14), bore.x, bore.y, bore.z, exAngle, 0, 0);
+    addFlame(tipPos.x, tipPos.y + 0.06, tipPos.z + 0.12, 0.56, 0.56, 0xff8a3a);
+
+    addRider({
+      pos: [0, 1.14, 0.28],
+      tilt: -0.7,
+      shoulder: [0.22, 1.52, -0.04],
+      elbow: [0.34, 1.25, -0.28],
+      grip: [0.34, 1.04, -0.44],
+      hip: [0.17, 1.12, 0.34],
+      knee: [0.34, 0.84, -0.02],
+      foot: [0.3, 0.52, 0.24],
+      helmet: [0, 1.8, -0.16],
+      accentMat,
+      bodyMat,
+    });
   }
 
   // headlight pool on the road (kept flat: attached to root, not the lean group)
@@ -184,7 +577,7 @@ export function createBike(glowTex, plateTex, backTex) {
     map: glowTex,
     color: 0xbfe2ff,
     transparent: true,
-    opacity: 0.2,
+    opacity: 0.22,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -193,7 +586,18 @@ export function createBike(glowTex, plateTex, backTex) {
   pool.position.set(0, 0.035, -9.5);
   root.add(pool);
 
-  return { group: root, lean, chassis, wheelRear, wheelFront, tailMat, tailGlow, pool };
+  return {
+    group: root,
+    lean,
+    chassis,
+    wheelRear,
+    wheelFront,
+    tailMat,
+    tailGlows,
+    flames,
+    poolMat,
+    variant,
+  };
 }
 
 // ---------------------------------------------------------------------------

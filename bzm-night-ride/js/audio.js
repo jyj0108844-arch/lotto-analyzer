@@ -7,6 +7,9 @@ export class SoundEngine {
     this.noiseBuf = null;
     this.muted = false;
     this.scene = 'menu';
+    this.rainSound = 0; // 0 = dry clear night, 1 = full storm (from weather preset)
+    this.enginePitch = 1;
+    this.rumble = 1;
   }
 
   init() {
@@ -119,6 +122,26 @@ export class SoundEngine {
 
     this.nodes = { engGain, engFilter, osc1, osc2, rumbleGain, rainGain, nitroGain, nitroBP };
     this.setScene(this.scene, true);
+    this._applyBikeTone(true);
+  }
+
+  setWeather(id, rainSound) {
+    this.weather = id;
+    this.rainSound = typeof rainSound === 'number' ? rainSound : id === 'storm' ? 1 : id === 'drizzle' ? 0.4 : 0;
+    if (this.ctx && this.nodes) this.setScene(this.scene);
+  }
+
+  setBike(pitch = 1, rumble = 1) {
+    this.enginePitch = pitch;
+    this.rumble = rumble;
+    this._applyBikeTone(false);
+  }
+
+  _applyBikeTone(immediate) {
+    if (!this.ctx || !this.nodes) return;
+    const t = this.ctx.currentTime;
+    const tc = immediate ? 0.001 : 0.05;
+    this.nodes.rumbleGain.gain.setTargetAtTime(0.6 * this.rumble, t, tc);
   }
 
   setMuted(m) {
@@ -133,8 +156,9 @@ export class SoundEngine {
     if (!this.ctx || !this.nodes) return;
     const t = this.ctx.currentTime;
     const tc = immediate ? 0.001 : 0.25;
-    const rainTarget =
+    const sceneBase =
       scene === 'playing' ? 0.085 : scene === 'menu' ? 0.05 : scene === 'paused' ? 0.025 : 0.055;
+    const rainTarget = sceneBase * this.rainSound;
     this.nodes.rainGain.gain.setTargetAtTime(rainTarget, t, tc);
   }
 
@@ -143,10 +167,11 @@ export class SoundEngine {
     const t = this.ctx.currentTime;
     const n = this.nodes;
     const on = active > 0.5 && this.scene === 'playing';
-    const f = 44 + speed01 * 74 + boost01 * 22;
+    const pitch = this.enginePitch;
+    const f = (44 + speed01 * 74 + boost01 * 22) * pitch;
     n.osc1.frequency.setTargetAtTime(f, t, 0.06);
     n.osc2.frequency.setTargetAtTime(f * 2.01, t, 0.06);
-    n.engFilter.frequency.setTargetAtTime(280 + speed01 * 900 + boost01 * 650, t, 0.08);
+    n.engFilter.frequency.setTargetAtTime((280 + speed01 * 900 + boost01 * 650) * pitch, t, 0.08);
     n.engGain.gain.setTargetAtTime(on ? 0.075 + speed01 * 0.045 + boost01 * 0.02 : 0, t, 0.08);
     n.nitroGain.gain.setTargetAtTime(on ? boost01 * 0.085 : 0, t, 0.07);
     n.nitroBP.frequency.setTargetAtTime(800 + boost01 * 1900, t, 0.1);

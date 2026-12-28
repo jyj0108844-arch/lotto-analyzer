@@ -301,6 +301,52 @@ export function makeNeonTexture(text, color) {
   return tex;
 }
 
+// Vertical gradient sky dome texture for each weather mode (top → horizon → below).
+export function makeSkyTextures() {
+  const build = (stops) => {
+    const w = 16;
+    const h = 256;
+    const c = makeCanvas(w, h);
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    for (const [p, col] of stops) g.addColorStop(p, col);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  return {
+    clear: build([
+      [0.0, '#020614'],
+      [0.3, '#06102a'],
+      [0.43, '#102a5c'],
+      [0.485, '#1b3a78'],
+      [0.505, '#0c1a3a'],
+      [0.55, '#050a16'],
+      [1.0, '#02040a'],
+    ]),
+    drizzle: build([
+      [0.0, '#01040d'],
+      [0.3, '#040a18'],
+      [0.44, '#0a182c'],
+      [0.49, '#102138'],
+      [0.51, '#081222'],
+      [0.56, '#04070d'],
+      [1.0, '#010204'],
+    ]),
+    storm: build([
+      [0.0, '#010206'],
+      [0.32, '#03060c'],
+      [0.45, '#081422'],
+      [0.495, '#0c1a29'],
+      [0.515, '#060b13'],
+      [0.56, '#030508'],
+      [1.0, '#010203'],
+    ]),
+  };
+}
+
 // Small equirectangular night-city environment used for wet specular reflections.
 export function makeEnvironmentTexture() {
   const w = 1024;

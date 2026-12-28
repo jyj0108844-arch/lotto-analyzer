@@ -536,7 +536,13 @@ body.is-touch[data-screen='playing'] .nitro-wrap {
 
 /* start */
 #screen-start {
-  justify-content: center;
+  justify-content: flex-start;
+  padding-top: calc(52px + env(safe-area-inset-top));
+  background: radial-gradient(ellipse at 50% 32%, rgba(4, 7, 13, 0.05) 0%, rgba(3, 5, 10, 0.28) 46%, rgba(2, 4, 8, 0.8) 100%);
+}
+
+body[data-weather='clear'] #vignette {
+  background: radial-gradient(ellipse at 50% 55%, transparent 50%, rgba(2, 4, 8, 0.42) 100%);
 }
 
 .start-top {
@@ -547,6 +553,10 @@ body.is-touch[data-screen='playing'] .nitro-wrap {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.start-top .icon-btn {
+  margin-left: auto;
 }
 
 .brand-chip {
@@ -593,7 +603,7 @@ body.is-touch[data-screen='playing'] .nitro-wrap {
 }
 
 .title-bzm {
-  font-size: clamp(76px, 20vw, 150px);
+  font-size: clamp(58px, 15.5vw, 132px);
   letter-spacing: 0.02em;
   background: linear-gradient(180deg, #ffffff 10%, #cfd7e2 45%, #7c8797 90%);
   -webkit-background-clip: text;
@@ -603,7 +613,7 @@ body.is-touch[data-screen='playing'] .nitro-wrap {
 }
 
 .title-ride {
-  font-size: clamp(34px, 9vw, 66px);
+  font-size: clamp(26px, 7.2vw, 58px);
   letter-spacing: 0.08em;
   color: var(--red-2);
   text-shadow: 0 0 26px rgba(225, 29, 72, 0.55);
@@ -612,24 +622,24 @@ body.is-touch[data-screen='playing'] .nitro-wrap {
 .title-ko {
   font-family: var(--font-ko);
   font-weight: 700;
-  font-size: clamp(14px, 3.4vw, 18px);
+  font-size: clamp(13px, 3.3vw, 17px);
   letter-spacing: 0.22em;
   color: var(--silver);
-  margin: 10px 0 0;
+  margin: 8px 0 0;
 }
 
 .start-actions {
-  margin-top: 26px;
+  margin-top: 14px;
 }
 
 .btn-primary {
   font-family: var(--font-display);
   font-style: italic;
   font-weight: 700;
-  font-size: clamp(24px, 6vw, 30px);
+  font-size: clamp(22px, 5.6vw, 28px);
   letter-spacing: 0.14em;
   color: #fff;
-  padding: 14px 56px;
+  padding: 12px 52px;
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: linear-gradient(180deg, #ff3b5c, #c8123c 60%, #9f0d30);
@@ -648,7 +658,7 @@ body.is-touch[data-screen='playing'] .nitro-wrap {
 }
 
 .start-best-row {
-  margin-top: 16px;
+  margin-top: 10px;
   font-family: var(--font-display);
   font-size: 13px;
   letter-spacing: 0.18em;
@@ -713,6 +723,151 @@ body.is-touch .touch-hint {
   font-size: 10px;
   letter-spacing: 0.24em;
   color: rgba(147, 163, 184, 0.55);
+}
+
+/* v2: bike + weather selectors on the START screen */
+.selectors {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.sel-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.sel-label {
+  font-family: var(--font-ko);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  width: 36px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.seg {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: rgba(8, 13, 22, 0.66);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.seg-btn {
+  font-family: var(--font-ko);
+  font-weight: 600;
+  font-size: 12.5px;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 99px;
+  padding: 8px 11px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.seg-btn:active {
+  transform: scale(0.96);
+}
+
+.seg-btn.on {
+  color: #fff;
+}
+
+.seg-btn[data-bike='supersport'].on {
+  background: linear-gradient(180deg, #ff3b5c, #b0123a);
+  box-shadow: 0 2px 14px rgba(225, 29, 72, 0.45);
+}
+
+.seg-btn[data-bike='naked'].on {
+  background: linear-gradient(180deg, #22a9bd, #0d5f70);
+  box-shadow: 0 2px 14px rgba(34, 211, 238, 0.42);
+  color: #041014;
+}
+
+.seg-btn[data-bike='cruiser'].on {
+  background: linear-gradient(180deg, #d9b24a, #876a1f);
+  box-shadow: 0 2px 14px rgba(212, 175, 55, 0.42);
+  color: #120e03;
+}
+
+.seg-btn[data-weather='clear'].on {
+  background: linear-gradient(180deg, #3a54a0, #1c2a5c);
+  box-shadow: 0 2px 14px rgba(110, 140, 255, 0.4);
+}
+
+.seg-btn[data-weather='drizzle'].on {
+  background: linear-gradient(180deg, #3484a8, #17415c);
+  box-shadow: 0 2px 14px rgba(80, 180, 230, 0.35);
+}
+
+.seg-btn[data-weather='storm'].on {
+  background: linear-gradient(180deg, #6a58c4, #322874);
+  box-shadow: 0 2px 14px rgba(140, 120, 255, 0.42);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+
+.dot-red {
+  background: #ff4664;
+  box-shadow: 0 0 6px #ff3b5c;
+}
+
+.dot-cyan {
+  background: #4de5fa;
+  box-shadow: 0 0 6px #22d3ee;
+}
+
+.dot-gold {
+  background: #e8c558;
+  box-shadow: 0 0 6px #d4af37;
+}
+
+.dot-clear {
+  background: radial-gradient(circle at 35% 35%, #ffffff, #b8ccff 55%, #5a72c4);
+}
+
+.dot-drizzle {
+  background: #7fc9ec;
+  box-shadow: 0 0 5px rgba(127, 201, 236, 0.8);
+}
+
+.dot-storm {
+  background: #a493ff;
+  box-shadow: 0 0 6px #8e7cf0;
+}
+
+.bike-desc {
+  font-family: var(--font-ko);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--cyan-2);
+  text-shadow: 0 0 12px rgba(34, 211, 238, 0.35);
+  min-height: 16px;
+  line-height: 1.4;
 }
 
 /* pause + over cards */
@@ -940,8 +1095,66 @@ body.is-touch .touch-hint {
   -webkit-user-select: text;
 }
 
+/* landscape (desktop / phone sideways): title + selectors left, bike showcase right */
+@media (orientation: landscape) and (min-width: 700px) {
+  #screen-start {
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: calc(26px + env(safe-area-inset-top));
+    padding-left: calc(6vw + env(safe-area-inset-left));
+    background: linear-gradient(
+      90deg,
+      rgba(3, 5, 10, 0.84) 0%,
+      rgba(3, 5, 10, 0.52) 40%,
+      rgba(2, 4, 8, 0.06) 66%,
+      rgba(2, 4, 8, 0.22) 100%
+    );
+  }
+  .start-center {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .title {
+    align-items: flex-start;
+  }
+  .title-bzm {
+    font-size: clamp(60px, 17vh, 128px);
+  }
+  .title-ride {
+    font-size: clamp(26px, 7.4vh, 58px);
+  }
+  .title-ko {
+    margin-top: 6px;
+  }
+  .selectors {
+    align-items: flex-start;
+    margin-top: 12px;
+  }
+  .sel-label {
+    width: auto;
+    text-align: left;
+    margin-right: 2px;
+  }
+  .start-actions {
+    margin-top: 14px;
+  }
+  .start-best-row {
+    margin-top: 10px;
+  }
+}
+
 /* ------------------------------------------------------- small screens */
 @media (max-width: 380px) {
+  .seg-btn {
+    font-size: 11.5px;
+    padding: 7px 8px;
+    gap: 4px;
+  }
+  .sel-label {
+    width: 32px;
+    font-size: 10px;
+    letter-spacing: 0;
+  }
   .hud-block {
     padding: 6px 9px;
   }
@@ -965,6 +1178,9 @@ body.is-touch .touch-hint {
 }
 
 @media (max-height: 540px) {
+  .brand-chip {
+    display: none;
+  }
   .title-bzm {
     font-size: clamp(52px, 15vh, 92px);
   }
@@ -977,6 +1193,18 @@ body.is-touch .touch-hint {
   }
   .start-actions {
     margin-top: 10px;
+  }
+  .selectors {
+    margin-top: 6px;
+    gap: 4px;
+  }
+  .seg-btn {
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+  .bike-desc {
+    font-size: 10px;
+    min-height: 13px;
   }
   .btn-primary {
     padding: 10px 44px;

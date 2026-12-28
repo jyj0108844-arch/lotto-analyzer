@@ -1,12 +1,15 @@
 // BZM NIGHT RIDE — UI wiring, input, persistence, sharing.
-import { SoundEngine } from './audio.js?v=6';
-import { Game } from './game.js?v=6';
+import { SoundEngine } from './audio.js?v=8';
+import { Game } from './game.js?v=8';
+import { BIKES, WEATHERS, BIKE_ORDER, WEATHER_ORDER } from './config.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Math.floor(Number(n) || 0).toLocaleString('ko-KR');
 
 const BEST_KEY = 'bzm-night-ride-best-v1';
 const MUTE_KEY = 'bzm-night-ride-muted-v1';
+const BIKE_KEY = 'bzm-night-ride-bike-v1';
+const WEATHER_KEY = 'bzm-night-ride-weather-v1';
 
 function load(key, fallback) {
   try {
@@ -51,6 +54,10 @@ audio.muted = muted;
 
 let lastScreen = 'start';
 let game = null;
+let selectedBike = load(BIKE_KEY, 'supersport');
+if (!BIKES[selectedBike]) selectedBike = 'supersport';
+let selectedWeather = load(WEATHER_KEY, 'clear');
+if (!WEATHERS[selectedWeather]) selectedWeather = 'clear';
 
 try {
   game = new Game($('game-canvas'), audio, {
@@ -63,12 +70,75 @@ try {
   showFatal('WebGL 초기화 실패 — ' + (err && err.message ? err.message : err));
   throw err;
 }
+
+// ---- v2 bike / weather selectors -----------------------------------------
+function applySelectorUI() {
+  document.querySelectorAll('.seg-btn[data-bike]').forEach((b) => {
+    const on = b.dataset.bike === selectedBike;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('.seg-btn[data-weather]').forEach((b) => {
+    const on = b.dataset.weather === selectedWeather;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const desc = $('bike-desc');
+  if (desc) desc.textContent = BIKES[selectedBike].feel;
+  document.body.dataset.bike = selectedBike;
+  document.body.dataset.weather = selectedWeather;
+}
+
+function selectBike(id) {
+  if (!BIKES[id]) return;
+  selectedBike = id;
+  save(BIKE_KEY, id);
+  game.setBike(id);
+  applySelectorUI();
+}
+
+function selectWeather(id) {
+  if (!WEATHERS[id]) return;
+  selectedWeather = id;
+  save(WEATHER_KEY, id);
+  game.setWeather(id);
+  applySelectorUI();
+}
+
+document.querySelectorAll('.seg-btn[data-bike]').forEach((b) => {
+  b.addEventListener('click', () => {
+    audio.init();
+    audio.click();
+    selectBike(b.dataset.bike);
+  });
+});
+document.querySelectorAll('.seg-btn[data-weather]').forEach((b) => {
+  b.addEventListener('click', () => {
+    audio.init();
+    audio.click();
+    selectWeather(b.dataset.weather);
+  });
+});
+
+// apply saved (or default) selections immediately
+game.setBike(selectedBike);
+game.setWeather(selectedWeather);
+applySelectorUI();
+
 window.__BZM = {
   game,
   audio,
   get best() {
     return best;
   },
+  get bike() {
+    return selectedBike;
+  },
+  get weather() {
+    return selectedWeather;
+  },
+  selectBike,
+  selectWeather,
 };
 
 // ---- screens --------------------------------------------------------------
@@ -184,10 +254,12 @@ function handleGameOver(stats) {
   $('stat-speed').textContent = stats.topSpeed + ' km/h';
   $('stat-combo').textContent = '×' + stats.comboMax;
   const url = location.href.split('?')[0].split('#')[0];
+  const bikeLabel = BIKES[selectedBike].label;
+  const weatherLabel = WEATHERS[selectedWeather].label;
   const shareText =
-    '🏍️ BZM NIGHT RIDE — ' + fmt(stats.score) + '점\n' +
+    '🏍️ BZM NIGHT RIDE — ' + fmt(stats.score) + '점 (' + bikeLabel + ' · ' + weatherLabel + ')\n' +
     '거리 ' + fmt(stats.distance) + 'm · 최고 ' + stats.topSpeed + 'km/h · 최대 콤보 ×' + stats.comboMax + '\n' +
-    '바즐모 빗속 야간 라이딩, 최고 기록에 도전해봐!\n' + url;
+    '바즐모 야간 라이딩, 최고 기록에 도전해봐!\n' + url;
   $('share-text').value = shareText;
   setScreen('over');
   updateBestLabels();
@@ -268,7 +340,7 @@ function updateHud(g) {
   if (kmh !== lastSpeedShown) {
     lastSpeedShown = kmh;
     $('speed').textContent = kmh;
-    $('speed-fill').style.width = Math.min(100, (kmh / 290) * 100).toFixed(1) + '%';
+    $('speed-fill').style.width = Math.min(100, (kmh / (g.maxKmh || 290)) * 100).toFixed(1) + '%';
   }
   const fuel = Math.round(g.fuel);
   if (fuel !== lastFuelShown || g.boosting !== lastNitroActive) {
@@ -293,7 +365,7 @@ function updateHud(g) {
     $('combo-mult').textContent = '점수 ×' + mult.toFixed(1);
   }
   if (combo >= 2) {
-    $('combo-bar').style.width = Math.max(0, Math.min(1, g.comboTime / 3.0)) * 100 + '%';
+    $('combo-bar').style.width = Math.max(0, Math.min(1, g.comboTime / (g.comboTimeMax || 3.0))) * 100 + '%';
   }
 }
 
