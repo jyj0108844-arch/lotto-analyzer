@@ -413,10 +413,10 @@ kbd {
 .lb-myrank { background: #fff6e0; border: 1.5px solid #ffd27a; color: #6b4a00; border-radius: 12px; padding: 7px 10px; font-size: 12px; font-weight: 800; line-height: 1.45; }
 .lb-myrank.hidden { display: none; }
 .lb-myrank b { color: #b35c00; font-weight: 900; }
-.lb-head-row, .lb-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 44px 62px 64px; gap: 4px; align-items: center; }
-.lb-head-row { font-size: 10.5px; font-weight: 800; color: #6b82a6; padding: 2px 8px; }
+.lb-head-row, .lb-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 42px 54px 46px; gap: 3px; align-items: center; }
+.lb-head-row { font-size: 10.5px; font-weight: 800; color: #6b82a6; padding: 2px 6px; }
 .lb-list { overflow-y: auto; max-height: 44vh; min-height: 110px; display: flex; flex-direction: column; gap: 4px; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
-.lb-row { padding: 6px 8px; border-radius: 10px; background: #f7faff; border: 1px solid #e1e9f5; font-size: 12.5px; font-weight: 700; color: #22365a; }
+.lb-row { padding: 6px 6px; border-radius: 10px; background: #f7faff; border: 1px solid #e1e9f5; font-size: 12.5px; font-weight: 700; color: #22365a; }
 .lb-row .c-rank { font-weight: 900; color: #6b82a6; text-align: center; font-size: 13px; }
 .lb-row.top1 { background: linear-gradient(90deg, #fff4cc, #fffaf0); border-color: #ffd76a; }
 .lb-row.top1 .c-rank { color: #a06d00; }
@@ -425,7 +425,7 @@ kbd {
 .lb-row .c-nick { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; color: var(--navy); }
 .lb-row .c-score { text-align: right; font-weight: 900; color: #b35c00; font-variant-numeric: tabular-nums; }
 .lb-row .c-time { text-align: right; font-variant-numeric: tabular-nums; }
-.lb-row .c-date { text-align: right; font-size: 10.5px; color: #7a8ca8; white-space: nowrap; }
+.lb-row .c-date { text-align: right; font-size: 10px; color: #7a8ca8; white-space: nowrap; }
 .lb-row.mine { outline: 2px solid #ff8a00; outline-offset: -1px; background: #fff3e6; }
 .lb-row.latest .c-nick::after { content: " NEW"; font-size: 9px; color: #e2411e; font-weight: 900; }
 .lb-empty { padding: 26px 10px; text-align: center; font-size: 12.5px; font-weight: 700; color: #6b82a6; }
