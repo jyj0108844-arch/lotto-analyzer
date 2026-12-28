@@ -15,7 +15,7 @@ import {
   makeBackTexture,
   makeRailTexture,
   makeNeonTexture,
-} from './textures.js?v=2';
+} from './textures.js?v=3';
 import {
   createBike,
   createCar,
@@ -25,7 +25,7 @@ import {
   createBuilding,
   createGantry,
   createNeonSignMaterial,
-} from './entities.js?v=2';
+} from './entities.js?v=3';
 
 const STEP = 1 / 60;
 const LANES = [-3, 0, 3];
@@ -145,8 +145,8 @@ export class Game {
       roughnessMap: this.roadRough,
       roughness: 1.0,
       metalness: 0.62,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.12,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.16,
       envMapIntensity: 1.8,
     });
     const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, 420), roadMat);
@@ -198,13 +198,13 @@ export class Game {
       this.lamps.push(lamp);
     }
 
-    this.lampLightA = new THREE.PointLight(0xffd9a0, 300, 34, 2);
-    this.lampLightB = new THREE.PointLight(0xffd9a0, 300, 34, 2);
+    this.lampLightA = new THREE.PointLight(0xffd9a0, 230, 34, 2);
+    this.lampLightB = new THREE.PointLight(0xffd9a0, 230, 34, 2);
     this.lampLightA.position.set(4.25, 7.1, -20);
     this.lampLightB.position.set(-4.25, 7.1, -60);
     scene.add(this.lampLightA, this.lampLightB);
-    this.tailLight = new THREE.PointLight(0xff2440, 22, 9, 2);
-    this.frontLight = new THREE.PointLight(0x66d8ff, 24, 14, 2);
+    this.tailLight = new THREE.PointLight(0xff2440, 9, 7, 2);
+    this.frontLight = new THREE.PointLight(0x66d8ff, 16, 14, 2);
     scene.add(this.tailLight, this.frontLight);
 
     // ---- buildings / neon signs / gantries ----
