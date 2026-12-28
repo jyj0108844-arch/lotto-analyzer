@@ -1,11 +1,11 @@
 // 3D 월드(낮 기능시험장) + 시험용 모터사이클/응시자 모델
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=2';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=3';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeTankTexture, makeCloudTexture,
   makeBannerTexture, KFONT,
-} from './textures.js?v=2';
+} from './textures.js?v=3';
 
 const D2Z = (d) => -d; // 코스 진행거리 d → 월드 z
 
@@ -213,40 +213,39 @@ function buildGuideMesh(points) {
   const pos = [];
   const width = 0.13;
   const dashOn = 0.34, dashOff = 0.30, period = dashOn + dashOff;
-  let acc = 0;
+  // 누적 거리 segs
+  const segs = [];
+  let total = 0;
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i], b = points[i + 1];
     const ax = a.x, az = D2Z(a.d), bx = b.x, bz = D2Z(b.d);
-    const dx = bx - ax, dz = bz - az;
-    const len = Math.hypot(dx, dz);
-    if (len < 1e-5) continue;
-    const ux = dx / len, uz = dz / len;
-    const px = -uz * width * 0.5, pz = ux * width * 0.5;
-    let t = 0;
-    while (t < len) {
-      const phase = acc % period;
-      if (phase < dashOn) {
-        const end = Math.min(len, t + (dashOn - phase));
-        const x0 = ax + ux * t, z0 = az + uz * t;
-        const x1 = ax + ux * end, z1 = az + uz * end;
-        pos.push(
-          x0 + px, 0, z0 + pz, x0 - px, 0, z0 - pz, x1 + px, 0, z1 + pz,
-          x1 + px, 0, z1 + pz, x0 - px, 0, z0 - pz, x1 - px, 0, z1 - pz
-        );
-        acc += end - t;
-        t = end;
-      } else {
-        const skip = Math.min(len - t, period - phase);
-        acc += skip;
-        t += skip;
-      }
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len > 1e-5) {
+      segs.push({ ax, az, bx, bz, len, s0: total, ux: (bx - ax) / len, uz: (bz - az) / len });
+      total += len;
+    }
+  }
+  const count = Math.floor(total / period) + 1;
+  for (let k = 0; k < count; k++) {
+    const s = k * period;
+    const dEnd = Math.min(total, s + dashOn);
+    for (const seg of segs) {
+      if (seg.s0 >= dEnd) break;
+      const a0 = Math.max(s, seg.s0);
+      const a1 = Math.min(dEnd, seg.s0 + seg.len);
+      if (a1 <= a0) continue;
+      const px = -seg.uz * width * 0.5, pz = seg.ux * width * 0.5;
+      const t0 = a0 - seg.s0, t1 = a1 - seg.s0;
+      const x0 = seg.ax + seg.ux * t0, z0 = seg.az + seg.uz * t0;
+      const x1 = seg.ax + seg.ux * t1, z1 = seg.az + seg.uz * t1;
+      pos.push(
+        x0 + px, 0.022, z0 + pz, x0 - px, 0.022, z0 - pz, x1 + px, 0.022, z1 + pz,
+        x1 + px, 0.022, z1 + pz, x0 - px, 0.022, z0 - pz, x1 - px, 0.022, z1 - pz
+      );
     }
   }
   const geo = new THREE.BufferGeometry();
-  const arr = new Float32Array(pos.length);
-  for (let i = 0; i < pos.length; i++) arr[i] = pos[i];
-  // y는 0.022로 올림
-  for (let i = 1; i < arr.length; i += 3) arr[i] = 0.022;
+  const arr = new Float32Array(pos);
   geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
   geo.computeVertexNormals();
   const mat = new THREE.MeshBasicMaterial({ color: 0x12d6ff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
