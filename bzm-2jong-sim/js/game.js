@@ -1,9 +1,9 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD } from './course.js?v=26';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=26';
-import { makeScoreboardDisplay } from './textures.js?v=26';
-import { getWeatherPreset } from './weather.js?v=26';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD } from './course.js?v=27';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=27';
+import { makeScoreboardDisplay } from './textures.js?v=27';
+import { getWeatherPreset } from './weather.js?v=27';
 
 // v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
 //   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)
@@ -35,27 +35,33 @@ const STEER_BTN_MIN = 0.50, STEER_BTN_MAX = 3.20, STEER_BTN_EXP = 1.30;     // �
 const STEER_SLIDE_MIN = 0.90, STEER_SLIDE_MAX = 3.40, STEER_SLIDE_EXP = 1.15; // 슬라이드: 풀락까지 약 0.50초
 const STEER_RETURN_MIN = 0.75, STEER_RETURN_MAX = 3.00, STEER_RETURN_EXP = 1.10; // 손을 떼면 부드럽게 셀프 센터링(약 0.55초)
 
-// ---- v4.3 하드(실전) 모드 물리 ----
+// ---- v4.3 하드(실전) 모드 물리 → v4.4 실전 크루저 체감 ----
 //   · 무게감·관성: 실제 180kg대 크루저/아퀼라 300 느낌 — 핸들 반응·복귀를 느리게, 가속·감속을 둔중하게
-//   · 저속 균형: 1.5~11 km/h에서 급조향·반클러치 없이 저속 주행 시 롤/균형이 흔들리고,
-//     0.5초 이상 멈춰 서면 발 착지(-10점)
+//   · v4.4 최대 조향각 현실화: 아퀼라 300S(축거 1.425m) 정도의 실제 크루저는 전륜 최대 타각이 크지 않아
+//     저속 최소회전반경이 2.7~3.0m — 하드(실전)는 maxSteer 0.48rad(27.5°, 정지 R≈2.75m / 반클러치 크롤 R≈3.0m)로 제한한다.
+//     → 1m 굴절코스는 '바깥 노란선 직전까지 붙여 들어가 최대 타각으로 감아 도는' 정석 라인만 통과(가운데 진입은 검지선 접촉)
+//   · 저속 균형: 반클러치 없이 저속이거나 너무 느리게(2.2 km/h 미만) 오래 기어가면 롤이 쌓여 발 착지,
+//     0.5초 이상 멈춰 서면 발 착지(-10점). 최대 타각으로 감아 도는 것 자체는 감점하지 않는다(실전 굴절의 필수 동작).
+//   · 반클러치 손맛: 저속 엔진 토크 서지(속도 잔떨림) + 핸들 좌우 미세 흔들림(가로 속도) + 시각 롤
 //   · 약한 측풍: 굴절·좁은길·연속진로전환에서 아주 약한 랜덤 가로 바람
 //   · 판정: PENALTY_GRACE_HARD(1.2s), 검지선 여유는 실제 타이어 반폭 그대로(노멀과 동일한 정직한 판정)
 const HARD = {
-  steerScale: 0.58,        // 조향 각속도 배율 (풀락 약 1.35초)
+  maxSteer: 0.48,          // v4.4: 하드(실전) 최대 조향각 rad(27.5°) — 실제 크루저 최소회전반경(정지 R≈2.75m · 크롤 R≈3.0m)
+  steerScale: 0.58,        // 조향 각속도 배율 (풀락 약 0.9초)
   returnScale: 0.60,       // 셀프 센터링 배율
   accelScale: 0.62,        // 가속 둔중
   decelScale: 0.55,        // 감속·엔진브레이크 둔중 (미리 브레이크)
   lowV0: 0.42,             // 1.5 km/h — 이 아래로 내려가면 정지 균형
   lowV1: 3.06,             // 11 km/h — 저속 균형 흔들림 구간 상한
   stopLimit: 0.5,          // 0.5초 이상 정지 → 발 착지
-  steepSteer: 0.60,        // rad — 이보다 급하게 꺾으면 저속에서 균형이 흔들린다
-  steerWobble: 1.35,       // 급조향 시 tilt 증가율(/s) → 풀락이면 약 0.9초 만에 한계
+  slowV: 0.62,             // v4.4: 2.2 km/h 미만 — 너무 느리게 오래 기어가면 균형이 무너진다
+  slowWobble: 0.55,        // 너무 느린 크롤 시 tilt 증가율(/s) → 약 1.8초에 한계
   noClutchWobble: 0.40,    // 반클러치 없이 저속이면 tilt 증가율(/s)
   tiltRecover: 1.5,        // 안정 구간에서 tilt 회복(/s)
-  rollAmp: 0.090,          // 저속 미세 롤(시각) 진폭
+  rollAmp: 0.105,          // 저속 미세 롤(시각) 진폭
   windAmp: 0.045,          // 측풍 가로 속도(m/s) — 아주 약한 체감 수준
-  clutchJitter: 0.045,     // 저속 반클러치 속도 잔떨림(m/s)
+  clutchJitter: 0.085,     // v4.4: 저속 반클러치 속도 잔떨림(m/s) — 엔진 토크 서지(0.045→0.085)
+  weaveAmp: 0.05,         // v4.4: 저속 반클러치 좌우 미세 흔들림 — 가로 속도(m/s)
 };
 const WIND_ZONES = ['guljeol', 'jopbeun', 'slalom'];
 
@@ -65,8 +71,10 @@ const FPV_EYE = new THREE.Vector3(0, 1.52, -0.15);   // 가로: 핸들바 바로
 const FPV_EYE_PORTRAIT = new THREE.Vector3(0, 1.56, -0.28); // 세로: 거울·핸들이 화면 안에 들어오도록 살짝 뒤로
 const FPV_PITCH_PORTRAIT = -0.50;                    // 내려다보며 핸들·계기판·앞 펜더가 함께 보이게
 const FPV_PITCH_LANDSCAPE = -0.48;
-const FPV_FOV_PORTRAIT = 96;
-const FPV_FOV_LANDSCAPE = 54;
+// v4.4: 1인칭 시야각(FOV) 자연 시야로 다듬기 — 세로 96°→86°(수평 54.3°→47.3°), 가로 54°→46°(수평 95.6°→85.2°)
+//   → 광각(어안) 왜곡을 줄여 1m 코스가 실제보다 광활해 보이던 느낌을 바로잡는다.
+const FPV_FOV_PORTRAIT = 86;
+const FPV_FOV_LANDSCAPE = 46;
 
 // ---- v3.1 실시간 사이드미러 (1인칭에서만 렌더) ----
 const MIRROR_SIZE_DESKTOP = 256;
@@ -595,6 +603,7 @@ export class Game {
       weather: this.weather,
       windPhase: Math.random() * Math.PI * 2,
       wind: 0,
+      weave: 0,
       trace: { t: [0], x: [st.x], d: [st.d], phi: [st.phi], steer: [0] },
       traceAcc: 0,
     };
@@ -731,7 +740,9 @@ export class Game {
 
     // 조향 (v2: 점진적 ease-in 곡선 + 부드러운 셀프 센터링)
     const speedK = clamp(b.v / SPEED_FAST, 0, 1);
-    const maxSteer = MAX_STEER * (1 - 0.22 * speedK);
+    // v4.4: 하드(실전)는 실제 크루저 최대 타각(HARD.maxSteer) — 노멀은 기존 MAX_STEER 그대로
+    const steerLimit = hard ? HARD.maxSteer : MAX_STEER;
+    const maxSteer = steerLimit * (1 - 0.22 * speedK);
     const slideMode = this.steerMode === 'slide';
     let sIn;
     if (slideMode) {
@@ -784,13 +795,21 @@ export class Game {
     // v4.3 하드: 약한 측풍 — 굴절·좁은길·연속진로전환에서만, 아주 약한 가로 흔들림
     if (hard && this.run) {
       const zc = this.activeCourseAt(b.d);
-      if (this.run.moved && WIND_ZONES.includes(zc)) {
-        const r = this.run;
+      const r = this.run;
+      if (r.moved && WIND_ZONES.includes(zc)) {
         const gust = 0.55 + 0.45 * Math.sin(r.t * 0.55 + r.windPhase * 1.7);
         r.wind = (Math.sin(r.t * 0.85 + r.windPhase) * 0.65 + Math.sin(r.t * 1.9 + r.windPhase * 2.3) * 0.35) * gust * HARD.windAmp;
         b.x += r.wind * dt;
       } else {
-        this.run.wind = 0;
+        r.wind = 0;
+      }
+      // v4.4: 반클러치 저속 미세 흔들림 — 엔진 진동·핸들 잔떨림을 가로 속도로 체감(저속일수록 크게)
+      if (r.moved && b.v < HARD.lowV1) {
+        const lowK = 0.55 + 0.45 * clamp(1 - b.v / HARD.lowV1, 0, 1);
+        r.weave = (Math.sin(r.t * 1.65 + r.windPhase * 1.3) * 0.70 + Math.sin(r.t * 3.30 + r.windPhase * 0.7) * 0.30) * HARD.weaveAmp * lowK;
+        b.x += r.weave * dt;
+      } else {
+        r.weave = 0;
       }
     }
 
@@ -804,9 +823,11 @@ export class Game {
     if (this.run.moved) {
       b.wobblePhase += dt * (7.0 + b.tilt * 5.0);
       if (hard) {
-        // ---- 하드(실전) 저속 균형 ----
-        //  · 0.5초 이상 정지 → 발 착지(-10)
-        //  · 1.5~11 km/h에서 급조향(스티어 > 0.60rad) 또는 반클러치 없이 저속이면 롤이 쌓여 → 한계에서 발 착지
+        // ---- 하드(실전) 저속 균형 (v4.4) ----
+        //  · 0.5초 이상 정지(1.5 km/h 미만) → 발 착지(-10)
+        //  · 반클러치 없이 저속으로 가면 롤이 쌓인다
+        //  · 너무 느리게(slowV=0.62 m/s = 2.2 km/h 미만) 오래 기어가면 균형을 잃는다 → 발 착지
+        //  · 최대 타각으로 감아 도는 것 자체는 감점하지 않는다 — 실전 굴절은 최대 타각이 필요하므로
         if (this.footTimer > 0) {
           this.footTimer -= dt;
           b.tilt = Math.max(0, b.tilt - dt * 2.5);
@@ -821,10 +842,9 @@ export class Game {
         } else {
           b.stopT = 0;
           if (b.v < HARD.lowV1) {
-            const steerK = clamp((Math.abs(b.steer) - HARD.steepSteer) / (MAX_STEER - HARD.steepSteer), 0, 1);
             let grow = 0;
-            if (steerK > 0) grow += steerK * HARD.steerWobble;
-            if (!inp.clutch && b.v < 2.2) grow += HARD.noClutchWobble;
+            if (b.v < HARD.slowV) grow += HARD.slowWobble;                       // 너무 느린 크롤(기어가듯)
+            else if (!inp.clutch && b.v < 2.2) grow += HARD.noClutchWobble;      // 반클러치 없이 저속
             if (grow > 0) {
               b.tilt += dt * grow;
               if (b.tilt >= 1) {
@@ -864,10 +884,10 @@ export class Game {
       // 저속 미세 롤 — 1.5~11 km/h 구간에서 항상 살짝 흔들린다(급조향일수록 크게)
       const lowK = clamp((b.v - 0.3) / 0.6, 0, 1) * clamp(1 - b.v / 3.2, 0, 1);
       if (lowK > 0) {
-        const rollAmp = HARD.rollAmp * lowK * (0.45 + 0.55 * Math.abs(b.steer) / MAX_STEER);
+        const rollAmp = HARD.rollAmp * lowK * (0.45 + 0.55 * Math.abs(b.steer) / HARD.maxSteer);
         wobble += Math.sin(b.wobblePhase * 1.73 + this.run.windPhase) * rollAmp;
       }
-      windLean = (this.run.wind || 0) * 0.45;
+      windLean = ((this.run.wind || 0) + (this.run.weave || 0) * 0.5) * 0.45;
     }
     const leanTarget = b.steer * Math.min(1, b.v / 2.2) * 0.58 + wobble * 0.40 + windLean;
     b.lean += (leanTarget - b.lean) * Math.min(1, dt * (hard ? 6.5 : 9));
@@ -1186,7 +1206,7 @@ export class Game {
         camMode: this.camMode,
         guide: this.guideVisible,
         steer: this.bike.steer,
-        steerMax: MAX_STEER,
+        steerMax: this.difficulty === 'hard' ? HARD.maxSteer : MAX_STEER,
         steerMode: this.steerMode,
         slide: this.input.slide || 0,
       });

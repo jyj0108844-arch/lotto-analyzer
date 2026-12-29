@@ -1,14 +1,14 @@
 // 3D 월드(기능시험장 v4 — 날씨 4종·환경맵·비·가로등) + 아퀼라 300S/네이키드/클래식 모터사이클 + 응시자 + 시험감독관/대기석
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=26';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=27';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeVestFrontTexture, makeTankDecalTexture,
   makeMirrorTexture, makePlateTexture, makeCloudTexture, makeBannerTexture, makeAdBannerTexture,
   makeYellowPaintTextures, makeGrateTexture, makeApartmentTextures, makeLampGlowTexture, makePuddleAlphaTexture,
   makePinSpriteTexture, makeBeigeTileTexture, makeTireSidewallTexture, buildingWindowRects, KFONT,
-} from './textures.js?v=26';
-import { getWeatherPreset } from './weather.js?v=26';
+} from './textures.js?v=27';
+import { getWeatherPreset } from './weather.js?v=27';
 
 // ---------- v2: 시험장 광고 현수막 10종 (우리 채널 홍보 + 제휴 예시) ----------
 const AD_BANNERS = [
@@ -1873,20 +1873,20 @@ export function createBike(opts = {}) {
   for (const sx of [-0.055, 0.055]) {
     rod(steerGroup, sx, style === 'bobber' ? 0.19 : 0.185, 0.0, sx, BAR.y - 0.005, BAR.z, 0.019, M.darkMetal, 10);
   }
-  const barClamp = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.034, 0.055), M.darkMetal);
+  const barClamp = new THREE.Mesh(new THREE.BoxGeometry(0.153, 0.034, 0.055), M.darkMetal);
   barClamp.position.set(0, BAR.y + 0.005, BAR.z);
   steerGroup.add(barClamp);
   // 테이퍼드 바 (가운데 굵고 끝으로 갈수록 가늘게)
-  rod(steerGroup, -0.12, BAR.y, BAR.z, 0.12, BAR.y, BAR.z, 0.017, M.black, 10);
+  rod(steerGroup, -0.108, BAR.y, BAR.z, 0.108, BAR.y, BAR.z, 0.017, M.black, 10);
   for (const sx of [-1, 1]) {
-    rod(steerGroup, sx * 0.12, BAR.y, BAR.z, sx * 0.21, BAR.y + 0.006, BAR.z - 0.012, 0.0145, M.black, 10);
-    rod(steerGroup, sx * 0.21, BAR.y + 0.006, BAR.z - 0.012, sx * 0.27, BAR.y + 0.002, BAR.z - 0.004, 0.0135, M.black, 10);
+    rod(steerGroup, sx * 0.108, BAR.y, BAR.z, sx * 0.189, BAR.y + 0.006, BAR.z - 0.012, 0.0145, M.black, 10);
+    rod(steerGroup, sx * 0.189, BAR.y + 0.006, BAR.z - 0.012, sx * 0.243, BAR.y + 0.002, BAR.z - 0.004, 0.0135, M.black, 10);
     // 클래식 배럴 그립 (굵은 고무 + 링 홈 — 참고 영상 비율)
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.032, 0.135, 14), M.rubber);
     grip.rotation.z = Math.PI / 2;
-    grip.position.set(sx * 0.3375, BAR.y + 0.002, BAR.z - 0.004);
+    grip.position.set(sx * 0.30375, BAR.y + 0.002, BAR.z - 0.004);
     steerGroup.add(grip);
-    for (const gx of [0.30, 0.3375, 0.375]) {
+    for (const gx of [0.27, 0.30375, 0.3375]) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.004, 6, 16), M.rubber);
       ring.rotation.y = Math.PI / 2;
       ring.position.set(sx * gx, BAR.y + 0.002, BAR.z - 0.004);
@@ -1895,27 +1895,27 @@ export function createBike(opts = {}) {
     // 바엔드 웨이트 (작은 크롬 캡)
     const endW = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.024, 12), M.chrome);
     endW.rotation.z = Math.PI / 2;
-    endW.position.set(sx * 0.414, BAR.y + 0.002, BAR.z - 0.004);
+    endW.position.set(sx * 0.3726, BAR.y + 0.002, BAR.z - 0.004);
     steerGroup.add(endW);
     // 스위치 하우징
     const sw = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.048, 0.06), M.black);
-    sw.position.set(sx * 0.245, BAR.y, BAR.z - 0.005);
+    sw.position.set(sx * 0.2205, BAR.y, BAR.z - 0.005);
     steerGroup.add(sw);
     // v4: 오른쪽 스위치 하우징의 빨간 킬스위치 (참고 영상)
     if (sx === -1) {
       const kill = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.016, 0.032), std({ color: 0xd8201e, emissive: 0x8a120c, emissiveIntensity: 0.9, roughness: 0.35 }));
-      kill.position.set(sx * 0.232, BAR.y + 0.032, BAR.z + 0.012);
+      kill.position.set(sx * 0.2088, BAR.y + 0.032, BAR.z + 0.012);
       steerGroup.add(kill);
     }
     // 브레이크/클러치 레버 (크롬)
-    rod(steerGroup, sx * 0.25, BAR.y, BAR.z + 0.03, sx * 0.395, BAR.y - 0.004, BAR.z + 0.075, 0.008, M.chrome, 8);
+    rod(steerGroup, sx * 0.225, BAR.y, BAR.z + 0.03, sx * 0.3555, BAR.y - 0.004, BAR.z + 0.075, 0.008, M.chrome, 8);
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), M.chrome);
-    ball.position.set(sx * 0.398, BAR.y - 0.004, BAR.z + 0.078);
+    ball.position.set(sx * 0.3582, BAR.y - 0.004, BAR.z + 0.078);
     steerGroup.add(ball);
     // 원형 크롬 스토크 미러 (반사 유리 포함)
-    rod(steerGroup, sx * 0.275, BAR.y + 0.02, BAR.z, sx * 0.34, BAR.y + 0.18, BAR.z - 0.02, 0.008, M.chrome, 8);
+    rod(steerGroup, sx * 0.2475, BAR.y + 0.02, BAR.z, sx * 0.306, BAR.y + 0.18, BAR.z - 0.02, 0.008, M.chrome, 8);
     const mirHead = new THREE.Group();
-    mirHead.position.set(sx * 0.345, BAR.y + 0.20, BAR.z - 0.025);
+    mirHead.position.set(sx * 0.3105, BAR.y + 0.20, BAR.z - 0.025);
     mirHead.rotation.y = Math.PI - sx * 0.16;
     mirHead.rotation.x = 0.1;
     const mirBack = new THREE.Mesh(new THREE.CircleGeometry(0.075, 24), M.gloss);

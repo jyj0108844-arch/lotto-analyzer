@@ -253,7 +253,9 @@ export const COURSES = {
     plank: { x: JOP_X, halfW: JOP_HALF, d0: JOP_D0, d1: JOP_D1, h: 0.05, ramp: 0.4 },
     contains(x, d, tol = 0) {
       // 판의 옆면 이탈만 판정(앞·뒷바퀴가 끝단을 벗어나는 것은 정상)
-      return Math.abs(x - JOP_X) <= JOP_HALF + tol && d >= JOP_D0 - tol && d <= 60;
+      // v4.4: 판정 경계 = 판의 물리적 옆면(±0.20m). tol(타이어 반폭)은 '빼야' 한다 —
+      //   바퀴 접지면 가장자리가 판 밖으로 나가면 이탈. (v3.2~v4.3은 tol을 더해 40cm 판의 유효 폭이 52~55cm로 과하게 넓었다)
+      return Math.abs(x - JOP_X) <= JOP_HALF - tol && d >= JOP_D0 - tol && d <= 60;
     },
   },
 

@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=26';
-import { Game } from './game.js?v=26';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=26';
-import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=26';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=26';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=26';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=26';
+import { SoundEngine } from './audio.js?v=27';
+import { Game } from './game.js?v=27';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=27';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=27';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=27';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=27';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=27';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -250,7 +250,7 @@ function applyDifficulty(id, save = true) {
   const desc = $('diff-desc');
   if (desc) {
     desc.textContent = difficulty === 'hard'
-      ? '🔥 하늘색 주행선 OFF · 무거운 차체 · 저속 균형·측풍 · 엄격 판정(감점 유예 1.2초)'
+      ? '🔥 주행선 OFF · 실제 크루저 회전반경(전륜 27.5°) · 반클러치 흔들림 · 엄격 판정(유예 1.2초)'
       : '🟢 하늘색 주행선으로 편하게 — 실제 시험장 규칙 그대로';
   }
   if (save) persistPref(DIFF_KEY, difficulty);
@@ -1422,7 +1422,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=26 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=27 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
