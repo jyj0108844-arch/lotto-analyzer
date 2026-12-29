@@ -1,13 +1,24 @@
-// 바즐모 2종소형 기능시험 연습장 v2 — UI · 입력 · 기록 · 공유 · 명예의 전당
-import { SoundEngine } from './audio.js?v=22';
-import { Game } from './game.js?v=22';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=22';
-import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=22';
+// 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
+import { SoundEngine } from './audio.js?v=23';
+import { Game } from './game.js?v=23';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=23';
+import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=23';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=23';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=23';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=23';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
 const MUTE_KEY = 'bzm-2jong-muted-v1';
 const STEER_KEY = 'bzm-2jong-steer-mode-v1';
+// v4
+const WEATHER_KEY = 'bzm-2jong-weather-v1';
+const BIKE_KEY = 'bzm-2jong-bike-v1';
+const HELMET_KEY = 'bzm-2jong-helmet-v1';
+const GHOST_KEY = 'bzm-2jong-ghost-v1';
+const GHOST_ON_KEY = 'bzm-2jong-ghost-on-v1';
+const QUALITY_KEY = 'bzm-2jong-quality-v1';
+const MISSIONS_KEY = 'bzm-2jong-missions-v1';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function loadJSON(key, fallback) {
@@ -51,6 +62,18 @@ try {
 
 // ---------- 명예의 전당 (닉네임 + 순위표 TOP 100) ----------
 const lb = new Leaderboard();
+
+// ---------- v4: 저장된 설정 (날씨·바이크·헬멧·고스트·품질) ----------
+let currentWeather = (() => { const v = loadJSON(WEATHER_KEY, 'day'); return WEATHER_IDS.includes(v) ? v : 'day'; })();
+let bikeStyle = (() => { const v = loadJSON(BIKE_KEY, 'cruiser'); return BIKE_STYLES.some((b) => b.id === v) ? v : 'cruiser'; })();
+let helmetColor = (() => { const v = loadJSON(HELMET_KEY, 'white'); return HELMET_COLORS.some((h) => h.id === v) ? v : 'white'; })();
+let ghostOn = (() => { const v = loadJSON(GHOST_ON_KEY, true); return v !== false; })();
+let qualityMode = (() => { const v = loadJSON(QUALITY_KEY, 'auto'); return (v === 'auto' || v === 'high' || v === 'light') ? v : 'auto'; })();
+let ghosts = loadJSON(GHOST_KEY, {});
+let runWeather = currentWeather;
+let runGhostUsed = false;
+let ghostNewBest = false;
+let lastMissions = null;
 
 let screen = 'start';
 let mode = 'full';
@@ -156,6 +179,257 @@ function toggleMute() {
   if (!muted) audio.uiClick();
 }
 
+// ======================================================================
+//  v4: 날씨 4종 · 바이크 3종 · 헬멧 5색 · 그래픽 품질 · 고스트 토글
+// ======================================================================
+function persistPref(key, val) { saveJSON(key, val); }
+
+function applyWeather(id, save = true) {
+  const wid = WEATHER_IDS.includes(id) ? id : 'day';
+  currentWeather = wid;
+  game.setWeather(wid);
+  document.body.dataset.weather = wid;
+  document.querySelectorAll('[data-weather]').forEach((b) => b.classList.toggle('active', b.dataset.weather === wid));
+  if (save) persistPref(WEATHER_KEY, wid);
+  return wid;
+}
+
+function applyBikeStyle(id, save = true) {
+  const sid = BIKE_STYLES.some((b) => b.id === id) ? id : 'cruiser';
+  bikeStyle = sid;
+  game.setBikeStyle(sid);
+  document.querySelectorAll('[data-bike]').forEach((b) => b.classList.toggle('active', b.dataset.bike === sid));
+  if (save) persistPref(BIKE_KEY, sid);
+  return sid;
+}
+
+function applyHelmet(id, save = true) {
+  const hid = HELMET_COLORS.some((h) => h.id === id) ? id : 'white';
+  helmetColor = hid;
+  game.setHelmet(hid);
+  document.querySelectorAll('[data-helmet]').forEach((b) => b.classList.toggle('active', b.dataset.helmet === hid));
+  if (save) persistPref(HELMET_KEY, hid);
+  return hid;
+}
+
+function applyQuality(q, save = true) {
+  const qid = (q === 'high' || q === 'light') ? q : 'auto';
+  qualityMode = qid;
+  game.setQuality(qid);
+  document.querySelectorAll('[data-quality]').forEach((b) => b.classList.toggle('active', b.dataset.quality === qid));
+  if (save) persistPref(QUALITY_KEY, qid);
+  return qid;
+}
+
+function updateGhostUI() {
+  const b = $('btn-ghost');
+  if (!b) return;
+  b.classList.toggle('active', ghostOn);
+  const lbl = b.querySelector('.ghost-lbl');
+  if (lbl) lbl.textContent = ghostOn ? '고스트 ON' : '고스트 OFF';
+  const anyGhost = ORDER.some((m) => ghosts[m]) || !!ghosts.full;
+  b.classList.toggle('no-record', !anyGhost);
+}
+
+function toggleGhost() {
+  ghostOn = !ghostOn;
+  persistPref(GHOST_ON_KEY, ghostOn);
+  game.setGhostEnabled(ghostOn);
+  updateGhostUI();
+}
+
+function applyGhostForMode(mode) {
+  const g = ghosts[mode] || null;
+  game.setGhost(g);
+  game.setGhostEnabled(ghostOn);
+  runGhostUsed = !!(g && ghostOn);
+}
+
+// ---------- v4: 일일 미션 & 연속 합격 스트릭 ----------
+function dayKey(d = new Date()) {
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}
+function addDaysKey(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return dayKey(d);
+}
+function loadMissionState() {
+  const today = dayKey();
+  const st = loadJSON(MISSIONS_KEY, null) || {};
+  const out = {
+    date: st.date || today,
+    progress: (st.progress && typeof st.progress === 'object') ? st.progress : {},
+    streak: (st.streak && typeof st.streak === 'object') ? { count: st.streak.count || 0, last: st.streak.last || null, best: st.streak.best || 0 } : { count: 0, last: null, best: 0 },
+    badges: Array.isArray(st.badges) ? st.badges : [],
+  };
+  if (out.date !== today) {
+    out.date = today;
+    out.progress = {};
+  }
+  // 스트릭이 어제보다 오래 끊겼으면 0으로 보여 준다 (오늘 아직 합격 전)
+  if (out.streak.last && out.streak.last !== today && out.streak.last !== addDaysKey(-1)) out.streak.count = 0;
+  return out;
+}
+
+const MISSION_SETS = [
+  { id: 'guljeolClean', icon: '①', text: '굴절코스 무감점 통과' },
+  { id: 'fullPass', icon: '🏆', text: '전체시험 90점 이상 합격' },
+];
+const MISSION_EXTRA = [
+  { id: 'rainPerfect', icon: '🌧️', text: '비 오는 날 100점 완주' },    // 일
+  { id: 'nightPass', icon: '🌙', text: '야간 시험장 90점 이상' },       // 월
+  { id: 'sunsetPerfect', icon: '🌇', text: '황금 노을 100점 완주' },   // 화
+  { id: 'rainPerfect', icon: '🌧️', text: '비 오는 날 100점 완주' },    // 수
+  { id: 'ghostPass', icon: '👻', text: '고스트와 나란히 90점 이상' },   // 목
+  { id: 'jopbeunClean', icon: '③', text: '좁은길코스 무감점 통과' },   // 금
+  { id: 'slalomClean', icon: '④', text: '연속진로전환 무감점 통과' },   // 토
+];
+
+function todayMissions() {
+  const extra = MISSION_EXTRA[new Date().getDay()];
+  return [...MISSION_SETS, extra];
+}
+
+function evaluateMissions(result, ctx) {
+  const done = {};
+  const dq = !!result.dq;
+  const pen = result.penalties || [];
+  const score = result.score;
+  const mode = result.mode;
+  const weather = ctx.weather;
+  const noPen = (cid) => !pen.some((p) => p.course === cid);
+  if (!dq) {
+    if (mode === 'guljeol' ? score === 100 : noPen('guljeol')) done.guljeolClean = true;
+    if (mode === 'full' && score >= 90) done.fullPass = true;
+    if (mode === 'jopbeun' ? score === 100 : noPen('jopbeun')) done.jopbeunClean = true;
+    if (mode === 'slalom' ? score === 100 : noPen('slalom')) done.slalomClean = true;
+    if (weather === 'rain' && score === 100) done.rainPerfect = true;
+    if (weather === 'sunset' && score === 100) done.sunsetPerfect = true;
+    if (weather === 'night' && score >= 90) done.nightPass = true;
+    if (ctx.ghostUsed && score >= 90) done.ghostPass = true;
+  }
+  return done;
+}
+
+function updateMissionsAfterRun(result, ctx) {
+  const st = loadMissionState();
+  const ev = evaluateMissions(result, ctx);
+  for (const m of todayMissions()) {
+    if (ev[m.id]) st.progress[m.id] = true;
+  }
+  // 연속 합격 스트릭 (하루에 한 번만 +1)
+  if (!result.dq && result.pass) {
+    const today = dayKey();
+    if (st.streak.last !== today) {
+      if (st.streak.last === addDaysKey(-1)) st.streak.count = (st.streak.count || 0) + 1;
+      else st.streak.count = 1;
+      st.streak.last = today;
+      st.streak.best = Math.max(st.streak.best || 0, st.streak.count);
+    }
+  }
+  // 오늘 미션 3종 모두 완료 → "오늘의 미션 완성" 배지
+  const allDone = todayMissions().every((m) => st.progress[m.id]);
+  if (allDone && !st.badges.includes('daily-' + st.date)) {
+    st.badges.push('daily-' + st.date);
+    if (st.badges.length > 14) st.badges = st.badges.slice(-14);
+  }
+  saveJSON(MISSIONS_KEY, st);
+  lastMissions = st;
+  renderMissions();
+  return st;
+}
+
+function renderMissions() {
+  const st = loadMissionState();
+  const ms = $('ms-streak');
+  const mb = $('ms-best');
+  if (ms) ms.textContent = `${st.streak.count || 0}일`;
+  if (mb) mb.textContent = `최고 ${st.streak.best || 0}일`;
+  const list = $('ms-list');
+  if (list) {
+    list.innerHTML = '';
+    for (const m of todayMissions()) {
+      const done = !!st.progress[m.id];
+      const li = document.createElement('li');
+      li.className = 'ms-item' + (done ? ' done' : '');
+      li.innerHTML = `<span class="ms-ico">${m.icon}</span><span class="ms-txt">${esc(m.text)}</span><span class="ms-chk">${done ? '✔ 완료' : '도전'}</span>`;
+      list.appendChild(li);
+    }
+  }
+  const badges = $('ms-badges');
+  if (badges) {
+    const arr = [];
+    const c = st.streak.best || 0;
+    if (c >= 3) arr.push(['🥉', '연속 합격 3일']);
+    if (c >= 7) arr.push(['🥈', '연속 합격 7일']);
+    if (c >= 15) arr.push(['🥇', '연속 합격 15일']);
+    if (c >= 30) arr.push(['🏆', '연속 합격 30일']);
+    if (st.badges.includes('daily-' + st.date)) arr.push(['🏅', '오늘의 미션 완성!']);
+    badges.innerHTML = arr.length
+      ? arr.map(([i, t]) => `<span class="ms-badge">${i} ${esc(t)}</span>`).join('')
+      : '<span class="ms-badge none">배지 없음 — 연속 합격 3일부터 🥉</span>';
+  }
+}
+
+// ---------- v4: 결과 화면 감점 지도 + 핀 카드 ----------
+function renderResultMap(result) {
+  game && null;
+  const canvas = $('res-map');
+  if (canvas) {
+    try { drawRunMap(canvas, result); } catch (e) { /* optional */ }
+  }
+  const list = $('res-pins');
+  if (!list) return;
+  list.innerHTML = '';
+  const pens = (result.penalties || []).filter((p) => typeof p.x === 'number');
+  if (result.dq) {
+    const li = document.createElement('li');
+    li.className = 'pin-row dq';
+    li.textContent = `실격 — ${result.dq}`;
+    list.appendChild(li);
+    return;
+  }
+  if (!pens.length) {
+    const li = document.createElement('li');
+    li.className = 'pin-row none';
+    li.textContent = '감점 핀 없음 — 완벽한 주행! 🎉';
+    list.appendChild(li);
+    return;
+  }
+  pens.forEach((p, i) => {
+    const li = document.createElement('li');
+    li.className = 'pin-row';
+    const label = PENALTY_LABEL[p.reason] || p.reason;
+    li.innerHTML = `<span class="pin-no">${i + 1}</span><span class="pin-loc">${esc(locatePenalty(p))}</span><span class="pin-rs">${esc(label)}</span><span class="pin-tm">${Number(p.t || 0).toFixed(1)}초</span><b class="pin-pt">-10</b>`;
+    li.title = locatePenalty(p) + ' · ' + label;
+    list.appendChild(li);
+  });
+}
+
+function saveGhostIfBetter(result) {
+  ghostNewBest = false;
+  if (result.dq) return;
+  const tr = result.trace;
+  if (!tr || !tr.t || tr.t.length < 2) return;
+  const prev = ghosts[result.mode];
+  const better = !prev || result.score > (prev.score || -1) || (result.score === (prev.score || -1) && result.time < (prev.time || 1e9));
+  if (!better) return;
+  ghosts[result.mode] = {
+    score: result.score,
+    time: +Number(result.time).toFixed(2),
+    t: tr.t,
+    x: tr.x,
+    d: tr.d,
+    phi: tr.phi,
+    steer: tr.steer,
+  };
+  saveJSON(GHOST_KEY, ghosts);
+  ghostNewBest = true;
+  updateGhostUI();
+}
+
 // ---------- 플레이 ----------
 function beginRun(m) {
   mode = m;
@@ -167,6 +441,9 @@ function beginRun(m) {
   hidePA();
   setScreen('play');
   game.startRun(m);
+  runWeather = currentWeather;
+  applyGhostForMode(m);
+  ghostNewBest = false;
   updateCamLabel();
   updateGuideLabel();
   applySteerMode(steerMode, false);
@@ -342,6 +619,7 @@ function fmtTime(t) {
 }
 
 function onFinish(result) {
+  hideToast();
   // 기록 저장 (같은 점수면 더 빠른 시간을 남김 · 실격은 기록으로 치지 않음)
   const prev = records[result.mode] || { score: -1, time: 0, pass: false, plays: 0 };
   const isNewBest = !result.dq && result.score > (prev.score ?? -1);
@@ -353,6 +631,10 @@ function onFinish(result) {
   }
   records[result.mode] = rec;
   saveJSON(REC_KEY, records);
+
+  // v4: 고스트 최고 기록 저장 + 일일 미션/연속 합격 갱신
+  saveGhostIfBetter(result);
+  updateMissionsAfterRun(result, { weather: result.weather || runWeather, ghostUsed: runGhostUsed });
 
   // 결과 화면 구성
   const cname = (id) => (id && COURSES[id] ? COURSES[id].name : '시험장');
@@ -409,6 +691,14 @@ function onFinish(result) {
   }
   $('res-tip').textContent = result.dq ? TIPS['실격'] : (keys.length ? TIPS[keys[0]] || TIPS['검지선 접촉'] : TIPS['PERFECT']);
 
+  // v4: 감점 지점 미니 지도 + 새 고스트 안내
+  renderResultMap(result);
+  const gn = $('res-ghost-note');
+  if (gn) {
+    gn.textContent = ghostNewBest ? '👻 새 고스트 기록 저장! 다음 도전 때 나란히 달려요.' : (runGhostUsed ? '👻 내 최고 기록 고스트와 함께 달렸어요.' : '');
+    gn.classList.toggle('hidden', !gn.textContent);
+  }
+
   // 공유 문구
   const share = buildShare(result, keys.map((k) => `${k} ${group[k].count}회`));
   $('share-text').value = share;
@@ -441,13 +731,12 @@ function onFinish(result) {
   setScreen('result');
   renderBest();
 
-  // v3: 종료선 통과 → 합격/불합격 안내방송
+  // v3: 종료선 통과 → 합격/불합격 안내방송 (v4: 결과 카드 위에 배너가 겹치지 않게 음성 안내만!) 
   hidePA();
-  showPA('종료선 통과 · 정차하세요', { say: '종료선 통과. 정차하세요.', dur: 1900 });
   const finishMsg = result.dq
     ? '실격입니다. 안전하게 정차 후 하차하세요.'
     : (result.pass ? '축하합니다. 합격입니다!' : '불합격입니다. 안전하게 정차 후 하차하세요.');
-  paNextTimer = setTimeout(() => showPA(finishMsg, { say: finishMsg, dur: 2800 }), 1950);
+  paNextTimer = setTimeout(() => audio.speak(finishMsg), 1950);
   if (game && game.react) game.react(result.dq ? 'fail' : (result.pass ? 'pass' : 'fail'));
 }
 
@@ -947,6 +1236,23 @@ document.addEventListener('contextmenu', (e) => {
   if (e.target && e.target.closest && e.target.closest('#controls')) e.preventDefault();
 });
 
+// ---------- v4: 날씨·커스터마이즈·품질·고스트 버튼 ----------
+document.querySelectorAll('[data-weather]').forEach((b) => {
+  b.addEventListener('click', () => { audio.unlock(); audio.uiClick(); applyWeather(b.dataset.weather, true); });
+});
+document.querySelectorAll('[data-bike]').forEach((b) => {
+  b.addEventListener('click', () => { audio.unlock(); audio.uiClick(); applyBikeStyle(b.dataset.bike, true); });
+});
+document.querySelectorAll('[data-helmet]').forEach((b) => {
+  b.addEventListener('click', () => { audio.unlock(); audio.uiClick(); applyHelmet(b.dataset.helmet, true); });
+});
+document.querySelectorAll('[data-quality]').forEach((b) => {
+  b.addEventListener('click', () => { audio.unlock(); audio.uiClick(); applyQuality(b.dataset.quality, true); });
+});
+if ($('btn-ghost')) {
+  $('btn-ghost').addEventListener('click', () => { audio.unlock(); audio.uiClick(); toggleGhost(); });
+}
+
 // ---------- 초기화 ----------
 renderBest();
 renderMute();
@@ -958,9 +1264,16 @@ updateCamLabel();
 updateGuideLabel();
 updateFullscreenLabel();
 updateInstallUI();
+applyWeather(currentWeather, false);
+applyBikeStyle(bikeStyle, false);
+applyHelmet(helmetColor, false);
+applyQuality(qualityMode, false);
+game.setGhostEnabled(ghostOn);
+updateGhostUI();
+renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=22 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=23 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
@@ -978,6 +1291,17 @@ window.__bzm2jong = {
   setSteerMode(m) { applySteerMode(m, true); return steerMode; },
   openGuide,
   closeGuide,
+  // v4 QA 훅
+  setWeather(id) { return applyWeather(id, true); },
+  setBike(id) { applyBikeStyle(id, true); return bikeStyle; },
+  setHelmet(id) { return applyHelmet(id, true); },
+  setQuality(q) { return applyQuality(q, true); },
+  setGhostOn(on) { ghostOn = !!on; persistPref(GHOST_ON_KEY, ghostOn); game.setGhostEnabled(ghostOn); updateGhostUI(); return ghostOn; },
+  toggleGhost,
+  get ghosts() { return ghosts; },
+  get missions() { return loadMissionState(); },
+  renderMissions,
+  drawRunMap,
   state() {
     const g = game;
     return {
@@ -988,6 +1312,9 @@ window.__bzm2jong = {
       penalties: g.run ? g.run.penalties.map((p) => p.reason) : [],
       cam: g.camMode, guide: g.guideVisible, course: g.currentCourseId,
       steerMode, slide: +(g.input.slide || 0),
+      weather: g.weather, bikeStyle: g.bikeStyle, helmet: g.helmetColor, quality: g.quality, resolvedQuality: g.resolvedQuality,
+      ghostActive: !!g.ghostActiveNow, ghostObjVisible: !!(g.ghostObj && g.ghostObj.visible), pins: g.pinGroup ? g.pinGroup.children.length : 0,
+      traceLen: g.run && g.run.trace ? g.run.trace.t.length : 0,
       errors: window.__errors.slice(),
     };
   },

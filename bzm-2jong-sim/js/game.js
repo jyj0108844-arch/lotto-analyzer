@@ -1,8 +1,16 @@
-// 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
+// 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN } from './course.js?v=22';
-import { buildWorld, createBike } from './entities.js?v=22';
-import { makeScoreboardDisplay } from './textures.js?v=22';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN } from './course.js?v=23';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=23';
+import { makeScoreboardDisplay } from './textures.js?v=23';
+import { getWeatherPreset } from './weather.js?v=23';
+
+// v4: 그래픽 품질 프리셋 (자동/고화질/가볍게) — 드로우콜·섀도우맵·파티클 예산
+const QUALITY_CFG = {
+  high: { dpr: 2, shadow: 2048, rain: 1200, lampLights: 8, mirrorEvery: 2 },
+  medium: { dpr: 1.5, shadow: 1024, rain: 700, lampLights: 4, mirrorEvery: 3 },
+  light: { dpr: 1, shadow: 512, rain: 380, lampLights: 2, mirrorEvery: 4 },
+};
 
 // v3.2: 최대 조향각 0.95rad(≈54°) — 1.43m 축거에서 저속 풀락(핸들 끝까지 + 차체 리임) 후륜 회전반경 ≈ 1.19m
 //   → 공식 굴절코스(폭 1m·안쪽 모퉁이 반경 1m)를 바깥쪽으로 붙어 진입해 한 번에 꺾어 빠져나올 수 있는 회전 여유.
@@ -64,16 +72,33 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(56, 1, 0.1, 900);
     this.camera.position.set(-1, 7.5, 9.5);
 
-    // v3: 프로시저럴 스카이/그라운드 환경맵 (PMREM) — 크롬·유리·페인트에 실제 반사
-    try { this.setupEnvironment(); } catch (e) { /* env optional */ }
-
     this.scoreboard = makeScoreboardDisplay();
     this.world = buildWorld(this.scene, this.scoreboard);
-    this.bikeObj = createBike();
+    this.bikeStyle = 'cruiser';
+    this.helmetColor = 'white';
+    this.bikeObj = createBike({ style: this.bikeStyle, helmetColor: this.helmetColor });
     this.scene.add(this.bikeObj.yaw);
     this.setupMirrors();
 
-    this.camMode = 'chase';
+    // v4: 환경맵 캐시 · 날씨 · 품질 · 고스트 · 감점 핀
+    this.envMaps = new Map();
+    this.weather = 'day';
+    this.quality = 'auto';
+    this.qualityCfg = QUALITY_CFG.high;
+    this.mirrorEvery = 2;
+    this.pinGroup = new THREE.Group();
+    this.scene.add(this.pinGroup);
+    this.ghostObj = createGhostBike();
+    this.scene.add(this.ghostObj);
+    this.ghostEnabled = true;
+    this.ghost = null;
+    this.ghostActiveNow = false;
+    this.prevV = 0;
+    this.pitch = 0;
+    this.vibT = 0;
+
+    // v4(전융제 님 지시): 처음 시작 시 기본 카메라 시점은 언제나 1인칭(fpv)!
+    this.camMode = 'fpv';
     this.guideVisible = true;
     this.world.ground.guide.visible = true;
 
@@ -103,6 +128,10 @@ export class Game {
     window.addEventListener('resize', () => this.resize());
     this.bindAutoPause();
 
+    // v4: 기본 품질(자동) + 기본 날씨(맑은 낮) 적용
+    try { this.setQuality('auto'); } catch (e) { /* optional */ }
+    try { this.setWeather('day'); } catch (e) { /* optional */ }
+
     this.placeBikeVisual(0);
     this.lastTime = performance.now();
     this.loop = this.loop.bind(this);
@@ -115,6 +144,10 @@ export class Game {
 
   // ---------- v3.1: 실시간 사이드미러 (WebGLRenderTarget + 후방 카메라) ----------
   setupMirrors() {
+    // v4: 바이크 외형 교체 시 예전 거울 렌더타깃은 GPU 메모리에서 해제
+    if (this.mirrorRT && this.mirrorRT.length) {
+      for (const rt of this.mirrorRT) { try { rt.dispose(); } catch (e) { /* ignore */ } }
+    }
     this.mirrorRT = [];
     this.mirrorCams = [];
     this.mirrorFrame = 0;
@@ -151,7 +184,7 @@ export class Game {
     if (!mirrors || !mirrors.length || !this.mirrorRT.length) return;
     if (this.camMode !== 'fpv' || this.phase === 'idle') return;
     this.mirrorFrame++;
-    if ((this.mirrorFrame & 1) !== 0) return;
+    if ((this.mirrorFrame % Math.max(1, this.mirrorEvery)) !== 0) return;
 
     const yaw = this.bikeObj.yaw;
     yaw.updateMatrixWorld(true);
@@ -189,16 +222,17 @@ export class Game {
     renderer.autoClear = prevAutoClear;
   }
 
-  // ---------- v3: PMREM 환경맵 ----------
-  setupEnvironment() {
+  // ---------- v4: 날씨별 커스텀 스카이 PMREM 환경맵 (크롬·탱크·바이저에 진짜 주변 하늘 반사) ----------
+  buildEnvMap(p) {
+    const e = p.env;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const env = new THREE.Scene();
     const geo = new THREE.SphereGeometry(60, 32, 16);
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const topC = new THREE.Color(0.30, 0.58, 1.12);
-    const horC = new THREE.Color(1.12, 1.10, 1.0);
-    const gndC = new THREE.Color(0.27, 0.28, 0.30);
+    const topC = new THREE.Color(e.top[0], e.top[1], e.top[2]);
+    const horC = new THREE.Color(e.hor[0], e.hor[1], e.hor[2]);
+    const gndC = new THREE.Color(e.gnd[0], e.gnd[1], e.gnd[2]);
     const c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
       const y = pos.getY(i) / 60;
@@ -208,19 +242,172 @@ export class Game {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     env.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-    // 태양 (HDR 광원)
-    const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(13, 11.5, 8.5) }));
-    sunMesh.position.set(15, 30, 17).normalize().multiplyScalar(42);
+    // 해(달) HDR 광원
+    const sd = new THREE.Vector3(e.sunDir[0], e.sunDir[1], e.sunDir[2]).normalize();
+    const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(e.sun[0] > 5 ? 5 : 3.4, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(e.sun[0], e.sun[1], e.sun[2]) }));
+    sunMesh.position.copy(sd).multiplyScalar(42);
     env.add(sunMesh);
     // 반대편 필 라이트
-    const fill = new THREE.Mesh(new THREE.SphereGeometry(3.5, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.4, 3.8) }));
-    fill.position.set(-24, 18, -22);
+    const fill = new THREE.Mesh(new THREE.SphereGeometry(3.5, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(e.fill[0], e.fill[1], e.fill[2]) }));
+    fill.position.set(e.fillPos[0], e.fillPos[1], e.fillPos[2]);
     env.add(fill);
     const rt = pmrem.fromScene(env, 0.03);
-    this.scene.environment = rt.texture;
-    this.scene.environmentIntensity = 0.85;
     pmrem.dispose();
     geo.dispose();
+    sunMesh.geometry.dispose();
+    fill.geometry.dispose();
+    return rt;
+  }
+
+  applyEnvMap(p) {
+    let rt = this.envMaps.get(p.id);
+    if (!rt) {
+      rt = this.buildEnvMap(p);
+      this.envMaps.set(p.id, rt);
+    }
+    this.scene.environment = rt.texture;
+    this.scene.environmentIntensity = p.env.intensity;
+  }
+
+  // ---------- v4: 날씨 적용 (시간대 4종) ----------
+  setWeather(id) {
+    const p = getWeatherPreset(id);
+    this.weather = p.id;
+    this.world.setWeather(p.id);
+    try { this.applyEnvMap(p); } catch (e) { /* env optional */ }
+    this.renderer.toneMappingExposure = p.exposure;
+    const spot = this.bikeObj && this.bikeObj.headSpot;
+    if (spot) {
+      spot.visible = p.headlight > 0;
+      spot.intensity = p.headlight * 150;
+    }
+    if (this.audio && this.audio.setRain) this.audio.setRain(!!p.rain);
+    if (this.callbacks.onWeather) this.callbacks.onWeather(p.id, p);
+    return p.id;
+  }
+
+  // ---------- v4: 그래픽 품질 (자동/고화질/가볍게) ----------
+  setQuality(q) {
+    const mode = (q === 'high' || q === 'light') ? q : 'auto';
+    this.quality = mode;
+    let resolved = mode;
+    if (mode === 'auto') {
+      let mobile = false;
+      try {
+        const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        const small = Math.min(window.innerWidth || 999, window.innerHeight || 999) < 700;
+        mobile = !!(coarse || small);
+      } catch (e) { /* ignore */ }
+      resolved = mobile ? 'medium' : 'high';
+    }
+    const cfg = QUALITY_CFG[resolved];
+    this.qualityCfg = cfg;
+    this.resolvedQuality = resolved;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.dpr));
+    this.resize();
+    this.world.setShadowQuality(cfg.shadow);
+    this.world.setRainBudget(cfg.rain);
+    this.world.setLampBudget(cfg.lampLights);
+    this.mirrorEvery = cfg.mirrorEvery;
+    return resolved;
+  }
+
+  // ---------- v4: 바이크 3종 외형 전환 (판정·물리는 그대로) ----------
+  setBikeStyle(styleId) {
+    const s = (styleId === 'naked' || styleId === 'classic' || styleId === 'bobber') ? styleId : 'cruiser';
+    if (s === this.bikeStyle && this.bikeObj) return s;
+    this.bikeStyle = s;
+    const old = this.bikeObj;
+    if (old && old.yaw) {
+      this.scene.remove(old.yaw);
+      this._disposeObj(old.yaw);
+    }
+    this.bikeObj = createBike({ style: s, helmetColor: this.helmetColor });
+    this.scene.add(this.bikeObj.yaw);
+    this.setupMirrors();
+    this.applyCamVisibility();
+    const p = getWeatherPreset(this.weather);
+    const spot = this.bikeObj.headSpot;
+    if (spot) { spot.visible = p.headlight > 0; spot.intensity = p.headlight * 150; }
+    this.placeBikeVisual(0);
+    return s;
+  }
+
+  _disposeObj(root) {
+    root.traverse((o) => {
+      if (o.geometry) o.geometry.dispose && o.geometry.dispose();
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (!m) continue;
+          for (const k of ['map', 'alphaMap', 'emissiveMap', 'roughnessMap']) {
+            const t = m[k];
+            if (t && t.isTexture && !t.isRenderTargetTexture) t.dispose && t.dispose();
+          }
+          m.dispose && m.dispose();
+        }
+      }
+    });
+  }
+
+  setHelmet(id) {
+    this.helmetColor = this.bikeObj.setHelmet(id);
+    return this.helmetColor;
+  }
+
+  // ---------- v4: 고스트 리플레이 ----------
+  setGhost(data) {
+    if (!data || !data.t || !data.t.length) { this.ghost = null; return; }
+    this.ghost = {
+      score: data.score || 0, time: data.time || 0,
+      t: data.t, x: data.x, d: data.d, phi: data.phi || data.t.map(() => 0), steer: data.steer || data.t.map(() => 0),
+    };
+    if (this.ghostObj) {
+      const col = this.ghost.score >= 100 ? 0xffd24a : 0x35e0ff;
+      this.ghostObj.traverse((o) => { if (o.isMesh && o.material) o.material.color.setHex(col); });
+    }
+  }
+
+  setGhostEnabled(on) {
+    this.ghostEnabled = !!on;
+    if (!this.ghostEnabled && this.ghostObj) this.ghostObj.visible = false;
+  }
+
+  updateGhost() {
+    const g = this.ghostObj, gh = this.ghost;
+    if (!g) return;
+    const show = this.ghostEnabled && !!gh && (this.phase === 'run' || this.phase === 'armed' || this.phase === 'paused');
+    if (!show) { g.visible = false; this.ghostActiveNow = false; return; }
+    g.visible = true;
+    this.ghostActiveNow = true;
+    const t = this.run ? this.run.t : 0;
+    const T = gh.t;
+    if (t <= T[0]) {
+      g.position.set(gh.x[0], 0, -gh.d[0]);
+      g.rotation.y = gh.phi[0] + Math.PI;
+      g.userData.lean.rotation.z = -gh.steer[0] * 0.4;
+      return;
+    }
+    const last = T.length - 1;
+    if (t >= T[last]) {
+      g.position.set(gh.x[last], 0, -gh.d[last]);
+      g.rotation.y = gh.phi[last] + Math.PI;
+      g.userData.lean.rotation.z = 0;
+      return;
+    }
+    let lo = 0, hi = last;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= t) lo = mid; else hi = mid; }
+    const f = (t - T[lo]) / Math.max(1e-6, T[hi] - T[lo]);
+    const x = gh.x[lo] + (gh.x[hi] - gh.x[lo]) * f;
+    const d = gh.d[lo] + (gh.d[hi] - gh.d[lo]) * f;
+    let p0 = gh.phi[lo], p1 = gh.phi[hi];
+    while (p1 - p0 > Math.PI) p1 -= Math.PI * 2;
+    while (p1 - p0 < -Math.PI) p1 += Math.PI * 2;
+    const phi = p0 + (p1 - p0) * f;
+    const st = gh.steer[lo] + (gh.steer[hi] - gh.steer[lo]) * f;
+    g.position.set(x, 0, -d);
+    g.rotation.y = phi + Math.PI;
+    g.userData.lean.rotation.z = -st * 0.4;
   }
 
   react(kind) {
@@ -295,6 +482,7 @@ export class Game {
     this.inputEnabled = false;
     this.audio.stopEngine();
     this.resetCones();
+    this.clearPins();
     this.bike = this.makeBikeState(0, 0, 0);
     this.input.slide = 0;
     this.input.left = false;
@@ -302,8 +490,17 @@ export class Game {
     this.run = null;
     this.scoreboard.draw(100);
     this.screenT = 0;
+    this.pitch = 0; this.prevV = 0;
     this.placeBikeVisual(0);
     this.applyCamVisibility();
+  }
+
+  clearPins() {
+    if (!this.pinGroup) return;
+    while (this.pinGroup.children.length) {
+      const c = this.pinGroup.children.pop();
+      this._disposeObj(c);
+    }
   }
 
   startRun(mode) {
@@ -320,11 +517,17 @@ export class Game {
       moved: false,
       finished: false,
       disqualified: null,
+      weather: this.weather,
+      trace: { t: [0], x: [st.x], d: [st.d], phi: [st.phi], steer: [0] },
+      traceAcc: 0,
     };
     this.courseState = { contactCd: 0, onLine: false, courseId: null };
     this.resetCones();
+    this.clearPins();
     this.footTimer = 0;
     this.currentCourseId = null;
+    this.pitch = 0; this.prevV = 0;
+    this.ghostActiveNow = false;
     this.phase = 'armed';
     this.armT = 0.85;
     this.inputEnabled = true;
@@ -332,7 +535,7 @@ export class Game {
     this.placeBikeVisual(0);
     this.snapCamera = true;
     this.applyCamVisibility();
-    this.audio.startEngine();
+    this.audio.startEngine(this.bikeStyle);
   }
 
   resetCones() {
@@ -357,7 +560,7 @@ export class Game {
     if (this.phase !== 'paused') return;
     this.phase = this.pausedFrom || 'run';
     this.inputEnabled = true;
-    this.audio.startEngine();
+    this.audio.startEngine(this.bikeStyle);
     this.lastTime = performance.now();
   }
 
@@ -374,10 +577,17 @@ export class Game {
     const r = this.run;
     if (!r || r.finished) return;
     r.score = Math.max(0, r.score - 10);
-    r.penalties.push({ reason, course: courseId, t: r.t });
+    const b = this.bike;
+    const idx = r.penalties.length;
+    r.penalties.push({ reason, course: courseId, t: r.t, x: +b.x.toFixed(2), d: +b.d.toFixed(2), idx });
+    // v4: 3D 월드에 반투명 빨간 감점 핀 마커 표시
+    try {
+      const pin = createPenaltyPin(b.x, b.d, idx + 1);
+      this.pinGroup.add(pin);
+    } catch (e) { /* optional */ }
     this.scoreboard.draw(r.score, { pass: r.score >= PASS_SCORE });
     this.audio.buzzer();
-    if (this.callbacks.onPenalty) this.callbacks.onPenalty({ reason, course: courseId, score: r.score });
+    if (this.callbacks.onPenalty) this.callbacks.onPenalty({ reason, course: courseId, score: r.score, x: b.x, d: b.d });
   }
 
   footDown() {
@@ -404,7 +614,7 @@ export class Game {
     this.audio.stopEngine();
     this.audio.finish(pass);
     if (this.callbacks.onFinish) {
-      this.callbacks.onFinish({ mode: r.mode, score: r.score, pass, dq: null, time: r.t, penalties: r.penalties.slice() });
+      this.callbacks.onFinish({ mode: r.mode, score: r.score, pass, dq: null, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
     }
   }
 
@@ -419,7 +629,7 @@ export class Game {
     this.audio.stopEngine();
     this.audio.disqualify();
     if (this.callbacks.onFinish) {
-      this.callbacks.onFinish({ mode: r.mode, score: r.score, pass: false, dq: reason, time: r.t, penalties: r.penalties.slice() });
+      this.callbacks.onFinish({ mode: r.mode, score: r.score, pass: false, dq: reason, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
     }
   }
 
@@ -513,6 +723,17 @@ export class Game {
     // ---- 코스 판정 ----
     const r = this.run;
     r.t += dt;
+    // v4: 궤적 샘플 기록 (0.05초 간격 — 결과 지도·고스트 리플레이용)
+    r.traceAcc = (r.traceAcc || 0) + dt;
+    if (r.traceAcc >= 0.05) {
+      r.traceAcc -= 0.05;
+      const tr = r.trace;
+      tr.t.push(+r.t.toFixed(2));
+      tr.x.push(+b.x.toFixed(3));
+      tr.d.push(+b.d.toFixed(3));
+      tr.phi.push(+b.phi.toFixed(3));
+      tr.steer.push(+b.steer.toFixed(3));
+    }
     const cid = this.activeCourseAt(b.d);
     this.currentCourseId = cid;
     // 감점 쿨다운 타이머는 코스 밖에서도 흐른다
@@ -588,10 +809,28 @@ export class Game {
   placeBikeVisual(dt) {
     const b = this.bike;
     const o = this.bikeObj;
-    o.yaw.position.set(b.x, b.y, -b.d);
+    // v4: 서스펜션 눌림(가속 시 앞 들림 / 감속·브레이킹 시 앞 쏠림) + 엔진 아이들 미세 진동
+    let accel = 0;
+    if (dt > 0) accel = (b.v - this.prevV) / dt;
+    this.prevV = b.v;
+    const pitchTarget = clamp(-accel * 0.011, -0.032, 0.030);
+    this.pitch += (pitchTarget - this.pitch) * Math.min(1, dt > 0 ? dt * 7 : 1);
+    let vib = 0, vibRoll = 0;
+    const running = this.phase === 'run' || this.phase === 'armed';
+    if (running && dt > 0) {
+      this.vibT += dt;
+      const k = clamp(b.v / 3.35, 0, 1);
+      const amp = (0.0020 + (this.input.go ? 0.0014 : 0)) * (1 - k * 0.35);
+      vib = Math.sin(this.vibT * 47) * amp + Math.sin(this.vibT * 31.3) * amp * 0.5;
+      vibRoll = Math.sin(this.vibT * 43.7) * 0.0045 * (1 - k * 0.4);
+    }
+    o.yaw.position.set(b.x, b.y + vib, -b.d);
     o.yaw.rotation.y = b.phi + Math.PI;
+    o.yaw.rotation.x = this.pitch;
     o.lean.rotation.z = -b.lean;
     o.steerGroup.rotation.y = b.steer * 0.92;
+    o.steerGroup.rotation.z = vibRoll;
+    o.steerGroup.position.y = 0.88 - Math.max(0, this.pitch) * 0.30 - vib * 0.5;
     if (o.gauge) o.gauge.set(b.v * 3.6);
     const spin = (b.v * dt) / o.WHEEL_R;
     o.frontWheel.rotation.x += spin;
@@ -632,12 +871,12 @@ export class Game {
     const kLook = 1 - Math.exp(-dt * 8.0);
 
     if (this.phase === 'idle') {
-      // 시작 화면: 기능시험장을 바라보는 시네마틱 (야드 안쪽 — 바이크·건물·전광판·대기석이 함께 보이게)
-      const px = (this.isPortrait ? 2.3 : 1.2) + Math.sin(t * 0.22) * 0.6;
-      const py = this.isPortrait ? 2.35 : 3.6;
-      const pz = this.isPortrait ? 11.6 : 11.5;
+      // 시작 화면: 시험장을 내려다보는 시네마틱 (v4: 대기석·PA폴에 가리지 않는 높은 구도 — 하늘·아파트·산이 함께 보임)
+      const px = (this.isPortrait ? 2.1 : 0.6) + Math.sin(t * 0.22) * (this.isPortrait ? 0.35 : 0.65);
+      const py = this.isPortrait ? 4.0 : 6.6;
+      const pz = this.isPortrait ? 12.8 : 12.6;
       this.camPos.lerp(new THREE.Vector3(px, py, pz), 1 - Math.exp(-dt * 2.5));
-      this.camLook.lerp(new THREE.Vector3(this.isPortrait ? 0.9 : -0.8, this.isPortrait ? -1.2 : 1.2, this.isPortrait ? -20 : -30), 1 - Math.exp(-dt * 2.5));
+      this.camLook.lerp(new THREE.Vector3(this.isPortrait ? 0.6 : -1.2, this.isPortrait ? 0.3 : 1.4, this.isPortrait ? -22 : -30), 1 - Math.exp(-dt * 2.5));
       this.camUp.set(0, 1, 0);
       cam.fov = this.isPortrait ? 68 : 58;
       cam.updateProjectionMatrix();
@@ -733,10 +972,24 @@ export class Game {
     }
 
     if (this.phase === 'run' || this.phase === 'armed') {
-      this.audio.updateEngine(this.bike.v * 3.6, this.inputEnabled && this.input.go);
+      const inp = this.inputEnabled ? this.input : null;
+      const thr = !!(inp && inp.go);
+      const cl = !!(inp && inp.clutch);
+      this.audio.updateEngine(this.bike.v * 3.6, thr, { clutch: cl });
+      // v4: 반클러치 마찰/슬립음 정도
+      let slip = 0;
+      if (cl && this.phase === 'run') {
+        const low = clamp(1 - this.bike.v / 1.6, 0, 1);
+        slip = low * (thr ? 1 : 0.4);
+        if (this.bike.v < 0.2) slip = Math.max(slip, thr ? 0.85 : 0.32);
+      }
+      if (this.audio.setClutchSlip) this.audio.setClutchSlip(slip);
+    } else if (this.audio.setClutchSlip) {
+      this.audio.setClutchSlip(0);
     }
 
     this.placeBikeVisual(this.phase === 'paused' ? 0 : dt);
+    this.updateGhost();
     if (this.world.update) this.world.update(dt, { t: this.clockT, bx: this.bike.x, bd: this.bike.d, phase: this.phase, camMode: this.camMode });
     this.updateCamera(dt);
     this.renderMirrors();

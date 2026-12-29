@@ -1,12 +1,14 @@
-// 3D 월드(낮 기능시험장 v3) + 아퀼라 300S 스타일 시험용 모터사이클/응시자 + 시험감독관/대기석
+// 3D 월드(기능시험장 v4 — 날씨 4종·환경맵·비·가로등) + 아퀼라 300S/네이키드/클래식 모터사이클 + 응시자 + 시험감독관/대기석
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=22';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=23';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeVestFrontTexture, makeTankDecalTexture,
   makeMirrorTexture, makePlateTexture, makeCloudTexture, makeBannerTexture, makeAdBannerTexture,
-  buildingWindowRects, KFONT,
-} from './textures.js?v=22';
+  makeYellowPaintTextures, makeGrateTexture, makeApartmentTextures, makeLampGlowTexture, makePuddleAlphaTexture,
+  makePinSpriteTexture, makeBeigeTileTexture, makeTireSidewallTexture, buildingWindowRects, KFONT,
+} from './textures.js?v=23';
+import { getWeatherPreset } from './weather.js?v=23';
 
 // ---------- v2: 시험장 광고 현수막 10종 (우리 채널 홍보 + 제휴 예시) ----------
 const AD_BANNERS = [
@@ -57,7 +59,7 @@ function segmentBox(x1, d1, x2, d2, thick, height, mat, yCenter) {
   return m;
 }
 
-// ---------- v3: 하늘 (대기 헤이즈 + 태양 광휘 + fbm 적운 구름) ----------
+// ---------- v4: 하늘 (시간대·날씨별 색/구름/별/태양) ----------
 function buildSky(scene) {
   const geo = new THREE.SphereGeometry(430, 48, 24);
   const sunDir = new THREE.Vector3(15, 30, 17).normalize();
@@ -71,10 +73,19 @@ function buildSky(scene) {
       bottom: { value: new THREE.Color(0xeaf4ff) },
       sunDir: { value: sunDir },
       sunColor: { value: new THREE.Color(0xfff1cf) },
+      cloudTh: { value: 0.50 },
+      cloudMix: { value: 0.86 },
+      cloudLight: { value: new THREE.Vector3(0.98, 0.99, 1.0) },
+      cloudShade: { value: new THREE.Vector3(0.78, 0.84, 0.94) },
+      stars: { value: 0.0 },
+      sunSize: { value: 1.0 },
+      horizonGlow: { value: 0.22 },
     },
     vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       varying vec3 vP; uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunColor;
+      uniform float cloudTh; uniform float cloudMix; uniform vec3 cloudLight; uniform vec3 cloudShade;
+      uniform float stars; uniform float sunSize; uniform float horizonGlow;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p){
         vec2 i = floor(p), f = fract(p);
@@ -91,19 +102,31 @@ function buildSky(scene) {
         float h = d.y;
         vec3 c = mix(bottom, mid, smoothstep(0.0, 0.16, h));
         c = mix(c, top, smoothstep(0.16, 0.72, h));
-        c = mix(c, vec3(1.0, 0.96, 0.88), smoothstep(0.10, 0.0, abs(h)) * 0.22);
+        c = mix(c, vec3(1.0, 0.96, 0.88), smoothstep(0.10, 0.0, abs(h)) * horizonGlow);
         float s = max(dot(d, normalize(sunDir)), 0.0);
-        c += sunColor * (pow(s, 200.0) * 1.6 + pow(s, 14.0) * 0.26 + pow(s, 3.0) * 0.05);
+        c += sunColor * (pow(s, 200.0) * 1.6 * sunSize + pow(s, 14.0) * 0.26 * sunSize + pow(s, 3.0) * 0.05 * sunSize);
+        // 별 (야간)
+        if (stars > 0.001 && h > 0.02) {
+          vec2 sp = d.xz / (h + 0.25) * 90.0;
+          vec2 cell = floor(sp);
+          float hs = hash(cell);
+          float star = step(0.985, hs) * (0.6 + 0.4 * sin(hs * 90.0));
+          float hr = hash(cell + 3.7);
+          c += vec3(0.85, 0.92, 1.0) * star * stars * smoothstep(0.02, 0.18, h) * (0.5 + 0.5 * hr);
+          // 달 (은은한 원반)
+          float ms = max(dot(d, normalize(sunDir)), 0.0);
+          c += vec3(0.75, 0.85, 1.0) * pow(ms, 900.0) * 0.9 * stars;
+        }
         if (h > 0.015) {
           vec2 uv = d.xz / (h + 0.24) * 1.3;
           float n = fbm(uv * 1.1);
           float n2 = fbm(uv * 2.6 + 3.3);
-          float cloud = smoothstep(0.50, 0.78, n * 0.72 + n2 * 0.28);
+          float cloud = smoothstep(cloudTh, cloudTh + 0.28, n * 0.72 + n2 * 0.28);
           cloud *= smoothstep(0.015, 0.14, h) * (1.0 - smoothstep(0.70, 0.98, h) * 0.5);
           float shade = smoothstep(0.40, 0.85, n2);
-          vec3 cc = mix(vec3(0.98, 0.99, 1.0), vec3(0.78, 0.84, 0.94), shade * 0.55);
+          vec3 cc = mix(cloudLight, cloudShade, shade * 0.55);
           cc += sunColor * pow(s, 6.0) * 0.22;
-          c = mix(c, cc, cloud * 0.86);
+          c = mix(c, cc, cloud * cloudMix);
         }
         gl_FragColor = vec4(c, 1.0);
       }`,
@@ -121,65 +144,77 @@ function buildGround(scene) {
   // 풀밭(배경 전체)
   const grassTex = makeGrassTexture(4);
   grassTex.repeat.set(64, 64);
-  const grass = new THREE.Mesh(
-    new THREE.PlaneGeometry(560, 560),
-    new THREE.MeshStandardMaterial({ map: grassTex, color: 0x9fb87a, roughness: 1 })
-  );
+  const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, color: 0x9fb87a, roughness: 1 });
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(560, 560), grassMat);
   grass.rotation.x = -Math.PI / 2;
   grass.position.set(-6, -0.03, -40);
   grass.receiveShadow = true;
   group.add(grass);
 
-  // 아스팔트 시험장 (v3: 1024² PBR — bump + roughness + 반사)
+  // 아스팔트 시험장 (v4: 1024² PBR — bump + roughness + 반사, 날씨에 따라 젖은 노면으로 변경)
   const yardW = YARD.x1 - YARD.x0;
   const yardL = YARD.d1 - YARD.d0;
   const { map: asphaltMap, rough: asphaltRough, bump: asphaltBump } = makeAsphaltTextures(8);
   const repX = yardW / 6.5, repY = yardL / 6.5;
   for (const t of [asphaltMap, asphaltRough, asphaltBump]) t.repeat.set(repX, repY);
-  const asphalt = new THREE.Mesh(
-    new THREE.PlaneGeometry(yardW, yardL),
-    new THREE.MeshStandardMaterial({
-      map: asphaltMap, roughnessMap: asphaltRough, bumpMap: asphaltBump, bumpScale: 1.4,
-      roughness: 1.0, metalness: 0.0, color: 0xffffff, envMapIntensity: 0.55,
-    })
-  );
+  const asphaltMat = new THREE.MeshStandardMaterial({
+    map: asphaltMap, roughnessMap: asphaltRough, bumpMap: asphaltBump, bumpScale: 1.4,
+    roughness: 1.0, metalness: 0.0, color: 0xffffff, envMapIntensity: 0.55,
+  });
+  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(yardW, yardL), asphaltMat);
   asphalt.rotation.x = -Math.PI / 2;
   asphalt.position.set((YARD.x0 + YARD.x1) / 2, 0, D2Z((YARD.d0 + YARD.d1) / 2));
   asphalt.receiveShadow = true;
   group.add(asphalt);
 
-  // 경계 커브(콘크리트 연석)
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0xc7c4bb, roughness: 0.9, envMapIntensity: 0.4 });
-  const curbH = 0.12, curbW = 0.35;
+  // 경계 커브(연석) — v4: 인천운전면허시험장 감성의 노란 윗면 + 검정 밑판
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xf0be1a, roughness: 0.78, envMapIntensity: 0.4 });
+  const curbBlackMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.85 });
+  const curbH = 0.11, curbW = 0.35;
   const addCurb = (cx, cz, len, alongX) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : curbW, curbH, alongX ? curbW : len), curbMat);
-    m.position.set(cx, curbH / 2 - 0.01, cz);
-    m.receiveShadow = true;
-    group.add(m);
+    const mk = (w, h, y, mat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : w, h, alongX ? w : len), mat);
+      m.position.set(cx, y, cz);
+      m.receiveShadow = true;
+      group.add(m);
+    };
+    mk(curbW + 0.03, 0.045, 0.02, curbBlackMat);   // 검정 밑판
+    mk(curbW, curbH, 0.045 + curbH / 2, curbMat);   // 노란 연석
   };
   addCurb((YARD.x0 + YARD.x1) / 2, D2Z(YARD.d0) + curbW / 2, yardW + curbW, true);
   addCurb(YARD.x0 - curbW / 2, D2Z((YARD.d0 + YARD.d1) / 2), yardL, false);
   addCurb(YARD.x1 + curbW / 2, D2Z((YARD.d0 + YARD.d1) / 2), yardL, false);
 
-  // 배수 그레이팅 (양쪽 가장자리)
-  const grateMat = new THREE.MeshStandardMaterial({ color: 0x2d3238, roughness: 0.55, metalness: 0.55 });
+  // 배수 그레이팅 (v4: 철창살 텍스처 — 양쪽 가장자리 + 코스 옆 배수구)
+  const grateTex = makeGrateTexture(8);
+  grateTex.repeat.set(1, yardL / 0.42);
+  const grateMat = new THREE.MeshStandardMaterial({ map: grateTex, color: 0xb8c0c8, roughness: 0.5, metalness: 0.65, envMapIntensity: 0.9 });
   for (const gx of [YARD.x0 + 0.62, YARD.x1 - 0.62]) {
-    const grate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.014, yardL - 1.2), grateMat);
+    const grate = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.016, yardL - 1.2), grateMat);
     grate.position.set(gx, 0.012, D2Z((YARD.d0 + YARD.d1) / 2));
     grate.receiveShadow = true;
     group.add(grate);
   }
-
-  // 노란 검지선 (도장면 — 살짝 거친 페인트) — 공식 10cm 황색 실선, 판정 경계와 같은 좌표
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xffc41f, roughness: 0.62, metalness: 0.0 });
-  const lineGroup = new THREE.Group();
-  for (const id of ORDER) {
-    const c = COURSES[id];
-    for (const [x1, d1, x2, d2] of courseBoundaryLines(c)) {
-      lineGroup.add(segmentBox(x1, d1, x2, d2, 0.10, 0.012, yellowMat, 0.008));
-    }
+  // 짧은 배수 그레이팅 커버 (출발선 앞·각 코스 옆 — 디테일)
+  const coverTex = makeGrateTexture(8);
+  coverTex.repeat.set(1.4, 1);
+  const coverMat = new THREE.MeshStandardMaterial({ map: coverTex, color: 0xaab2ba, roughness: 0.45, metalness: 0.7, envMapIntensity: 1.0 });
+  for (const [cx, cd, rot] of [[4.8, 1.2, 0], [4.8, 8.5, 0], [-12.8, 20.8, 0], [-12.9, 37.5, 0], [-13.4, 47.2, 0], [-13.4, 63.5, 0], [2.2, 21.5, 0], [2.2, 52.0, 0]]) {
+    const cov = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.012, 0.34), coverMat);
+    cov.position.set(cx, 0.007, D2Z(cd));
+    cov.rotation.y = rot;
+    cov.receiveShadow = true;
+    group.add(cov);
   }
-  group.add(lineGroup);
+
+  // 노란 검지선 (v4: 한 드로우콜로 병합 + 도장 페인트 질감) — 공식 10cm 황색 실선, 판정 경계와 같은 좌표
+  const paint = makeYellowPaintTextures(8);
+  const yellowMat = new THREE.MeshStandardMaterial({
+    map: paint.map, roughnessMap: paint.rough, roughness: 1.0, metalness: 0.0,
+    color: 0xffffff, envMapIntensity: 0.5, side: THREE.DoubleSide,
+  });
+  const lineMesh = buildBoundaryPaintMesh(yellowMat);
+  group.add(lineMesh);
 
   // 흰색 표선
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f4f6, roughness: 0.6 });
@@ -255,8 +290,67 @@ function buildGround(scene) {
     group.add(c);
   }
 
+  // v4: 웅덩이 (비 오는 날만 보임 — 젖은 노면 반사감)
+  const puddleMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2833, roughness: 0.04, metalness: 0.15, envMapIntensity: 2.6,
+    transparent: true, opacity: 0.62, alphaMap: makePuddleAlphaTexture(), depthWrite: false,
+  });
+  const puddles = new THREE.Group();
+  const puddleSpots = [
+    [2.6, 1.4, 2.8, 1.7, 0.2], [-3.2, 6.9, 2.4, 1.5, -0.4], [-6.8, 11.5, 2.2, 1.4, 0.5],
+    [-15.6, 24.5, 2.6, 1.8, 0.1], [-16.8, 42.5, 2.2, 1.5, -0.3], [-14.2, 58.0, 2.4, 1.5, 0.4],
+    [-16.6, 72.0, 2.6, 1.7, 0.25], [1.2, 33.0, 2.4, 1.5, 0.0], [-19.5, 51.0, 2.0, 1.4, 0.6],
+  ];
+  for (const [px, pd, w, l, rot] of puddleSpots) {
+    const pm = new THREE.Mesh(new THREE.PlaneGeometry(w, l), puddleMat);
+    pm.rotation.x = -Math.PI / 2;
+    pm.rotation.z = rot;
+    pm.position.set(px, 0.0045, D2Z(pd));
+    pm.renderOrder = 1;
+    puddles.add(pm);
+  }
+  puddles.visible = false;
+  group.add(puddles);
+
   scene.add(group);
-  return { guide, labelGroup };
+  return { guide, labelGroup, grassMat, asphaltMat, yellowMat, puddles, puddleMat };
+}
+
+// v4: 노란 검지선을 하나의 메시로 병합 (드로우콜 절감 + UV 단위=미터로 페인트 텍스처 타일링)
+function buildBoundaryPaintMesh(material) {
+  const pos = [], uv = [], idx = [];
+  let v = 0;
+  const W = 0.10;      // 공식 10cm 황색 실선
+  const Y = 0.0125;
+  for (const id of ORDER) {
+    const c = COURSES[id];
+    for (const [x1, d1, x2, d2] of courseBoundaryLines(c)) {
+      const ax = x1, az = D2Z(d1), bx = x2, bz = D2Z(d2);
+      const dx = bx - ax, dz = bz - az;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-5) continue;
+      const ux = dx / len, uz = dz / len;
+      const px = -uz * W * 0.5, pz = ux * W * 0.5;   // 왼쪽 법선
+      pos.push(
+        ax + px, Y, az + pz,   // A: 시작 + 왼쪽
+        ax - px, Y, az - pz,   // B: 시작 - 왼쪽
+        bx + px, Y, bz + pz,   // C: 끝 + 왼쪽
+        bx - px, Y, bz - pz    // D: 끝 - 왼쪽
+      );
+      uv.push(0, 0, 0, W, len, 0, len, W);
+      idx.push(v, v + 2, v + 1, v + 2, v + 3, v + 1);
+      v += 4;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.receiveShadow = true;
+  mesh.renderOrder = 1;
+  return mesh;
 }
 
 function buildGuideMesh(points) {
@@ -335,7 +429,7 @@ function personMats() {
     hair: new THREE.MeshStandardMaterial({ color: 0x1b1918, roughness: 0.9 }),
     navy: new THREE.MeshStandardMaterial({ color: 0x1b2a4d, roughness: 0.8 }),
     navyDark: new THREE.MeshStandardMaterial({ color: 0x14203c, roughness: 0.72 }),
-    hiVis: new THREE.MeshStandardMaterial({ color: 0xd8f21c, emissive: 0x4a5800, emissiveIntensity: 0.5, roughness: 0.62 }),
+    hiVis: new THREE.MeshStandardMaterial({ color: 0xff7418, emissive: 0x6a2a00, emissiveIntensity: 0.5, roughness: 0.62 }),
     orange: new THREE.MeshStandardMaterial({ color: 0xff7a00, emissive: 0x4a1e00, emissiveIntensity: 0.22, roughness: 0.68 }),
     reflective: new THREE.MeshStandardMaterial({ color: 0xe2e9f0, roughness: 0.32, metalness: 0.45 }),
     shirt: new THREE.MeshStandardMaterial({ color: 0x3b4a5e, roughness: 0.85 }),
@@ -634,8 +728,8 @@ function buildExamProps(group) {
     { x: 8.5, z: -8.6, ry: 0.32 },
     { x: 9.9, z: -10.4, ry: 0.22 },
   ];
-  for (const sp of parkSpots) {
-    const pb = createBike({ parked: true });
+  for (const [pi, sp] of parkSpots.entries()) {
+    const pb = createBike({ parked: true, style: pi === 0 ? 'cruiser' : 'classic', helmetColor: pi === 0 ? 'white' : 'gold' });
     pb.yaw.position.set(sp.x, 0, sp.z);
     pb.yaw.rotation.y = sp.ry;
     pb.lean.rotation.z = 0.09;
@@ -847,15 +941,22 @@ function buildBackground(scene, scoreboard) {
     group.add(band);
   }
 
-  // 가로등 (야드 오른쪽 가장자리 + 건물 앞)
+  // 가로등 (v4: 야간/노을 점등 — 렌즈 발광 + 글로우 스프라이트 + 실제 포인트 라이트)
   const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x8f98a2, roughness: 0.3, metalness: 0.85, envMapIntensity: 1.0 });
   const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xfff8e6, emissive: 0xfff3d0, emissiveIntensity: 0.5, roughness: 0.4 });
+  const lampGlowMat = new THREE.SpriteMaterial({ map: makeLampGlowTexture(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  const lampGlows = [];
+  const lampLightSpots = [];
   const addLamp = (x, z, dir = -1) => {
     const l = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 5.4, 10), lampPoleMat);
     pole.position.y = 2.7;
     pole.castShadow = true;
     l.add(pole);
+    // 기둥 받침 + 볼트 디테일
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.22, 12), lampPoleMat);
+    base.position.y = 0.11;
+    l.add(base);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.07, 0.07), lampPoleMat);
     arm.position.set(dir * 0.5, 5.32, 0);
     l.add(arm);
@@ -865,8 +966,20 @@ function buildBackground(scene, scoreboard) {
     const lens = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.2), lampHeadMat);
     lens.position.set(dir * 1.0, 5.19, 0);
     l.add(lens);
+    // 꼬리 등 유리 커버
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.24), new THREE.MeshStandardMaterial({ color: 0xcfd8e2, roughness: 0.2, metalness: 0.6, envMapIntensity: 1.2, transparent: true, opacity: 0.55 }));
+    cover.position.set(dir * 1.0, 5.24, 0);
+    l.add(cover);
+    // 글로우 스프라이트
+    const glow = new THREE.Sprite(lampGlowMat);
+    glow.scale.set(4.2, 4.2, 1);
+    glow.position.set(dir * 1.0, 5.08, 0);
+    l.add(glow);
+    lampGlows.push(glow);
     l.position.set(x, 0, z);
     group.add(l);
+    lampLightSpots.push({ x: x + dir * 1.0, z: z + 0.0 });
+    return l;
   };
   addLamp(12.6, -12, -1);
   addLamp(12.6, -34, -1);
@@ -876,6 +989,10 @@ function buildBackground(scene, scoreboard) {
   addLamp(-24.2, -58, 1);
   addLamp(-13, -85.5, 0);
   addLamp(1, -85.5, 0);
+  // v4: 코스 안쪽 가로등 3개 추가 (야간에 코스가 밝게 보이도록 — 시험장 조명)
+  addLamp(-4.2, -30, -1);
+  addLamp(-20.5, -40, 1);
+  addLamp(-14.0, -70, 1);
 
   // 여분 주황 콘 더미 (건물 앞 오른쪽)
   for (let i = 0; i < 4; i++) {
@@ -932,7 +1049,7 @@ function buildBackground(scene, scoreboard) {
     const tex = fenceTex.clone();
     tex.needsUpdate = true;
     tex.repeat.set(len / 2.0, fenceH / 2.0);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: false, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.45, color: 0xe4ebf1, envMapIntensity: 0.7 });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: false, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.35, color: 0x4fae83, envMapIntensity: 0.7 });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, fenceH), mat);
     mesh.position.set((x1 + x2) / 2, fenceH / 2, (z1 + z2) / 2);
     mesh.rotation.y = Math.atan2(-(z2 - z1), x2 - x1);
@@ -1130,17 +1247,273 @@ function buildBackground(scene, scoreboard) {
     group.add(b);
   }
 
+  // ---------- v4(전융제 님 지시): 인천운전면허시험장 감성 배경 디테일 ----------
+  //   ① 둥근 처마 베이지 타일 통제실 부스 (시작선 왼쪽 앞)
+  {
+    const tileTex = makeBeigeTileTexture(8);
+    tileTex.repeat.set(6, 2);
+    const tileMat = new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.62, envMapIntensity: 0.5 });
+    const tileBase = tileTex.clone(); tileBase.needsUpdate = true; tileBase.repeat.set(8, 0.6);
+    const baseMat = new THREE.MeshStandardMaterial({ map: tileBase, roughness: 0.66, envMapIntensity: 0.45 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xd8cfb8, roughness: 0.8 });
+    const boothB = new THREE.Group();
+    const bx0 = -14.4, bz0 = -1.6;
+    // 타일 기단
+    const plinth1 = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 3.0, 0.5, 28), baseMat);
+    plinth1.position.y = 0.25; boothB.add(plinth1);
+    // 원형 몸체
+    const body1 = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.25, 2.5, 28), tileMat);
+    body1.position.y = 0.5 + 1.25; boothB.add(body1);
+    // 둥근 처마(넓은 원반 지붕)
+    const eave = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 2.85, 0.26, 32), trimMat);
+    eave.position.y = 3.12; eave.castShadow = true; boothB.add(eave);
+    const eaveTop = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.7, 0.18, 32), new THREE.MeshStandardMaterial({ color: 0xc9c0a8, roughness: 0.85 }));
+    eaveTop.position.y = 3.34; boothB.add(eaveTop);
+    // 창문 (초록빛 유리 띠 — 코스 쪽 한 바퀴)
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x1d5f52, roughness: 0.06, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.7 });
+    const glassBand = new THREE.Mesh(new THREE.CylinderGeometry(2.27, 2.27, 1.04, 28, 1, true, -0.2, Math.PI * 1.5), glassMat);
+    glassBand.position.y = 2.0; boothB.add(glassBand);
+    // 창틀 수직 바
+    for (let i = 0; i < 6; i++) {
+      const a = -0.2 + (i / 5) * Math.PI * 1.5;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.1, 0.07), trimMat);
+      bar.position.set(Math.sin(a) * 2.3, 2.0, Math.cos(a) * 2.3);
+      bar.rotation.y = a; boothB.add(bar);
+    }
+    // 문 (코스 쪽)
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.0, 0.08), new THREE.MeshStandardMaterial({ color: 0x6b665a, roughness: 0.6, metalness: 0.2 }));
+    door.position.set(2.22, 1.5, 0.2); door.rotation.y = Math.PI / 2 + 0.24; boothB.add(door);
+    // 작은 간판
+    const signT = makeLabelTexture('통제실', { bg: '#3a4a5c', color: '#ffffff', size: 64, w: 320, h: 96 });
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.34), new THREE.MeshStandardMaterial({ map: signT, roughness: 0.6 }));
+    sign.position.set(2.05, 3.0, 0.45); sign.rotation.y = Math.PI / 2 + 0.3; boothB.add(sign);
+    boothB.position.set(bx0, 0, bz0);
+    setShadow(boothB, true, false);
+    group.add(boothB);
+  }
+
+  //   ② 소나무 몇 그루 (펜스 바깥 — 짙은 초록 3단 수관)
+  {
+    const pineTrunk = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
+    const pineLeaf1 = new THREE.MeshStandardMaterial({ color: 0x2b5c3c, roughness: 0.9, envMapIntensity: 0.3 });
+    const pineLeaf2 = new THREE.MeshStandardMaterial({ color: 0x346a46, roughness: 0.9, envMapIntensity: 0.3 });
+    const addPine = (x, z, s = 1) => {
+      const t = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * s, 0.2 * s, 3.2 * s, 8), pineTrunk);
+      trunk.position.y = 1.6 * s; t.add(trunk);
+      for (let i = 0; i < 3; i++) {
+        const r = (1.55 - i * 0.36) * s;
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(r, 1.5 * s, 9), i % 2 ? pineLeaf2 : pineLeaf1);
+        cone.position.y = (3.0 + i * 0.95) * s;
+        cone.castShadow = true;
+        t.add(cone);
+      }
+      t.position.set(x, 0, z);
+      group.add(t);
+    };
+    addPine(-28.5, -6, 1.1); addPine(-30.5, -17, 1.35); addPine(-29.2, -30, 1.0);
+    addPine(16.5, -14, 1.2); addPine(17.8, -27, 1.0); addPine(-27.5, -52, 1.25);
+    addPine(16.2, -47, 1.05); addPine(-12, -92, 1.3);
+  }
+
+  //   ③ 먼 배경 랜드마크: 빨간 H형 사장교 주탑 + 회색 대형 창고/타워 (저폴리·경량)
+  {
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xcf4424, roughness: 0.78, envMapIntensity: 0.35 });
+    const bridge = new THREE.Group();
+    const px = 52, pz = -318;
+    for (const sx of [-7, 7]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(2.4, 74, 2.4), redMat);
+      leg.position.set(px + sx, 37, pz); bridge.add(leg);
+    }
+    for (const yy of [22, 44, 64]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(16.4, 1.8, 2.0), redMat);
+      beam.position.set(px, yy, pz); bridge.add(beam);
+    }
+    // 사장 케이블 (얇은 선 — 경량)
+    const cablePts = [];
+    for (const sx of [-1, 1]) {
+      for (const topY of [68, 60, 52]) {
+        for (const reach of [18, 34, 50]) {
+          cablePts.push(px + sx * 7.6, topY, pz, px + sx * (7.6 + reach * 0.55), 10, pz + (reach < 40 ? -1 : 1));
+        }
+      }
+    }
+    const cg = new THREE.BufferGeometry();
+    cg.setAttribute('position', new THREE.Float32BufferAttribute(cablePts, 3));
+    const cables = new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0xe6ebf0, transparent: true, opacity: 0.55 }));
+    bridge.add(cables);
+    // 교면(낮게 깔린 회색 띠 — 멀리서는 거의 안 보임)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(150, 1.6, 5), new THREE.MeshStandardMaterial({ color: 0xb4bcc4, roughness: 0.9 }));
+    deck.position.set(px, 10, pz); bridge.add(deck);
+    group.add(bridge);
+
+    // 회색 대형 창고 + 타워
+    const whMat = new THREE.MeshStandardMaterial({ color: 0xaab3bc, roughness: 0.9, envMapIntensity: 0.25 });
+    const warehouse = new THREE.Mesh(new THREE.BoxGeometry(76, 17, 26), whMat);
+    warehouse.position.set(34, 8.5, -272); group.add(warehouse);
+    const whStripe = new THREE.Mesh(new THREE.BoxGeometry(76.2, 1.1, 26.2), new THREE.MeshStandardMaterial({ color: 0x8794a0, roughness: 0.85 }));
+    whStripe.position.set(34, 14.5, -272); group.add(whStripe);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(13, 62, 13), new THREE.MeshStandardMaterial({ color: 0x9fa9b3, roughness: 0.9, envMapIntensity: 0.25 }));
+    tower.position.set(2, 31, -284); group.add(tower);
+    const towerCap = new THREE.Mesh(new THREE.BoxGeometry(9, 3, 9), new THREE.MeshStandardMaterial({ color: 0x8894a0, roughness: 0.9 }));
+    towerCap.position.set(2, 63.5, -284); group.add(towerCap);
+  }
+
+  // ---------- v4: 먼 아파트 단지 (밤에는 창문 불빛) ----------
+  const apartmentMats = [];
+  const aptSpecs = [
+    [-150, -300, 26, 44, 1], [-112, -322, 24, 52, 2], [-78, -298, 26, 40, 3],
+    [120, -314, 26, 52, 5], [158, -298, 24, 44, 6], [192, -262, 24, 38, 7],
+    [-186, -252, 24, 36, 8], [206, -194, 24, 36, 9], [-206, -170, 24, 32, 10], [210, -104, 24, 38, 11],
+  ];
+  for (const [ax, az, aw, ah, seed] of aptSpecs) {
+    const { map, emissive } = makeApartmentTextures(seed, '#a9b6c5');
+    const mat = new THREE.MeshStandardMaterial({
+      map, emissiveMap: emissive, emissive: new THREE.Color(0xffc379), emissiveIntensity: 0,
+      roughness: 0.92, envMapIntensity: 0.22, color: 0xd0dae6,
+    });
+    apartmentMats.push(mat);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(aw, ah, 13), mat);
+    tower.position.set(ax, ah / 2, az);
+    tower.rotation.y = (seed % 2 ? 1 : -1) * 0.12;
+    group.add(tower);
+    // 옥탑 구조물
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(aw * 0.35, 2.4, 7), new THREE.MeshStandardMaterial({ color: 0x9da4ad, roughness: 0.9 }));
+    roof.position.set(ax, ah + 1.2, az);
+    group.add(roof);
+    // 동 번호 표시? (멀리서는 안 보임 — 생략)
+  }
+
+  // ---------- v4: 먼 산 실루엣 (하늘과 맞닿은 완만한 둥근 능선 — 각진 봉우리 X) ----------
+  const mountMat1 = new THREE.MeshStandardMaterial({ color: 0x7f9cb5, roughness: 1.0 });
+  const mountMat2 = new THREE.MeshStandardMaterial({ color: 0x90a8bd, roughness: 1.0 });
+  const mountGeo = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+  for (const [mx, mz, mw, mh, mi] of [
+    [-340, -460, 420, 78, 0], [-80, -500, 480, 92, 1], [220, -480, 440, 82, 0],
+    [470, -440, 360, 70, 1], [-560, -420, 340, 62, 1], [640, -330, 320, 58, 0],
+    [0, -560, 620, 100, 1],
+  ]) {
+    const m = new THREE.Mesh(mountGeo, mi ? mountMat2 : mountMat1);
+    m.position.set(mx, -3, mz);
+    m.scale.set(mw, mh, mw * 0.42);
+    group.add(m);
+  }
+
+  // ---------- v4: 펜스 옆 수풀 (인스턴스 1 드로우콜) ----------
+  {
+    const bushGeo = new THREE.IcosahedronGeometry(1, 1);
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x4d8742, roughness: 0.92, flatShading: true, envMapIntensity: 0.3 });
+    const N = 96;
+    const inst = new THREE.InstancedMesh(bushGeo, bushMat, N);
+    const dummy = new THREE.Object3D();
+    const rb = (() => { let s = 77123; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
+    for (let i = 0; i < N; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const bx = side < 0 ? YARD.x0 - 1.0 - rb() * 2.6 : YARD.x1 + 1.0 + rb() * 2.6;
+      const bz = 12 - rb() * 98;
+      const sc = 0.45 + rb() * 0.75;
+      dummy.position.set(bx, sc * 0.42, bz);
+      dummy.scale.set(sc * (0.9 + rb() * 0.5), sc * (0.65 + rb() * 0.35), sc * (0.9 + rb() * 0.5));
+      dummy.rotation.set(rb(), rb() * 3, rb());
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.castShadow = false;
+    inst.receiveShadow = true;
+    group.add(inst);
+  }
+
   // ---------- 시험감독관 · 관리부스 · 대기석 · PA · 정박 바이크 ----------
   const props = buildExamProps(group);
 
   scene.add(group);
-  return { props };
+  return { props, lampHeadMat, lampGlowMat, lampLightSpots, apartmentMats };
 }
 
-// ---------- v3: 아퀼라 300S(GV300S) 스타일 계기판 (라운드 포드, 512²) ----------
-function makeSpeedo() {
+// ---------- v4: 아퀼라 300 1인칭 계기판 (참고 영상) — 왼쪽 원형 타코미터 + 오른쪽 반원 푸른 백라이트 LCD ----------
+function makeTachometer() {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  let last = '';
+  const draw = (kmh) => {
+    const k = Math.max(0, Math.min(99, Math.round(Number(kmh) || 0)));
+    const key = String(k);
+    if (key === last) return;
+    last = key;
+    const cx = 256, cy = 256;
+    // 검은 원형 다이얼
+    const bg = ctx.createRadialGradient(cx, cy, 30, cx, cy, 252);
+    bg.addColorStop(0, '#1b2129');
+    bg.addColorStop(0.78, '#0b0f14');
+    bg.addColorStop(1, '#030507');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(cx, cy, 252, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3d4856'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(cx, cy, 240, 0, Math.PI * 2); ctx.stroke();
+    // 타코미터 눈금 (0~12 ×1000rpm, 135°~405°)
+    const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+    const rpmMax = 12;
+    for (let i = 0; i <= rpmMax * 2; i++) {
+      const a = a0 + (a1 - a0) * (i / (rpmMax * 2));
+      const major = i % 2 === 0;
+      const r1 = 190, r2 = major ? 158 : 172;
+      ctx.strokeStyle = i / 2 >= 9 ? '#ff5340' : '#e8eef5';
+      ctx.lineWidth = major ? 6 : 3;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      ctx.stroke();
+      if (major) {
+        const n = i / 2;
+        ctx.fillStyle = n >= 9 ? '#ff7a66' : '#cfd9e5';
+        ctx.font = `800 30px ${KFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(n), cx + Math.cos(a) * 126, cy + Math.sin(a) * 126);
+      }
+    }
+    // 레드존 호
+    ctx.strokeStyle = 'rgba(255,70,52,0.85)'; ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.arc(cx, cy, 204, a0 + (a1 - a0) * (9 / rpmMax), a1); ctx.stroke();
+    // 작은 속도 표시 (아래)
+    ctx.fillStyle = '#9fb6d1';
+    ctx.font = `800 26px ${KFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(`${k} km/h`, cx, cy + 118);
+    ctx.font = `700 20px ${KFONT}`;
+    ctx.fillStyle = '#66788e';
+    ctx.fillText('ODO 01234 km', cx, cy + 156);
+    ctx.font = `700 18px ${KFONT}`;
+    ctx.fillText('AQUILA', cx, cy - 112);
+    // 바늘 (주황-빨강 — 속도에 비례해 1,150rpm → 최대)
+    const rpm = Math.min(rpmMax, 1.1 + (k / 99) * 12 * 3.6);
+    const na = a0 + (a1 - a0) * (Math.min(rpmMax, Math.max(0, rpm)) / rpmMax);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(na);
+    ctx.shadowColor = 'rgba(255,80,40,0.8)'; ctx.shadowBlur = 10;
+    ctx.fillStyle = '#ff5a2c';
+    ctx.beginPath();
+    ctx.moveTo(-22, -7); ctx.lineTo(186, 0); ctx.lineTo(-22, 7); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    const hub = ctx.createRadialGradient(cx - 8, cy - 8, 3, cx, cy, 34);
+    hub.addColorStop(0, '#4a5563'); hub.addColorStop(1, '#10151b');
+    ctx.fillStyle = hub;
+    ctx.beginPath(); ctx.arc(cx, cy, 32, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#56616f'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(cx, cy, 32, 0, Math.PI * 2); ctx.stroke();
+    texture.needsUpdate = true;
+  };
+  draw(0);
+  return { texture, set: draw };
+}
+
+function makeLcdGauge() {
+  const W = 320, H = 190;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
   const ctx = c.getContext('2d');
   const texture = new THREE.CanvasTexture(c);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -1152,103 +1525,85 @@ function makeSpeedo() {
     const key = k + '|' + gear;
     if (key === last) return;
     last = key;
-    const cx = 256, cy = 256;
-    const bg = ctx.createRadialGradient(cx, cy, 30, cx, cy, 252);
-    bg.addColorStop(0, '#1b2129');
-    bg.addColorStop(0.75, '#0c1016');
-    bg.addColorStop(1, '#04060a');
-    ctx.fillStyle = bg;
-    ctx.beginPath(); ctx.arc(cx, cy, 252, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#3d4856'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.arc(cx, cy, 242, 0, Math.PI * 2); ctx.stroke();
-
-    // RPM 아크 (135°~405°, 레드라인 10,000)
-    const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 15;
-    ctx.beginPath(); ctx.arc(cx, cy, 200, a0, a1); ctx.stroke();
-    // 레드라인 구간
-    ctx.strokeStyle = '#5a1f1c'; ctx.lineWidth = 15;
-    ctx.beginPath(); ctx.arc(cx, cy, 200, a0 + (a1 - a0) * (9 / 11), a1); ctx.stroke();
-    // 눈금 0..11
-    ctx.lineCap = 'butt';
-    for (let i = 0; i <= 11; i++) {
-      const a = a0 + (a1 - a0) * (i / 11);
-      const r1 = 182, r2 = i % 2 === 0 ? 158 : 168;
-      ctx.strokeStyle = i >= 9 ? '#ff5340' : '#d5dde7';
-      ctx.lineWidth = i % 2 === 0 ? 5 : 3;
-      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); ctx.stroke();
-      if (i % 2 === 0) {
-        ctx.fillStyle = i >= 9 ? '#ff6a55' : '#9fb0c4';
-        ctx.font = `700 20px ${KFONT}`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(String(i), cx + Math.cos(a) * 134, cy + Math.sin(a) * 134);
-      }
-    }
-    // 현재 RPM 아크
-    const rpm = Math.min(11, 1.2 + k * 0.62);
-    const aAct = a0 + (a1 - a0) * (rpm / 11);
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = rpm > 9 ? '#ff5340' : '#ff9a2c';
-    ctx.lineWidth = 15;
-    ctx.beginPath(); ctx.arc(cx, cy, 200, a0, aAct); ctx.stroke();
-    ctx.lineCap = 'butt';
-
-    // 속도 (가운데)
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `900 130px ${KFONT}`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(k), cx, cy + 6);
-    ctx.fillStyle = '#9fb6d1';
-    ctx.font = `800 30px ${KFONT}`;
-    ctx.fillText('km/h', cx, cy + 90);
-
-    // 기어 (N / 1)
-    ctx.fillStyle = '#0f2a52';
-    ctx.strokeStyle = '#4d7ab0'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.roundRect(cx - 34, cy + 122, 68, 48, 10); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = gear === 'N' ? '#5cf08a' : '#ffd54a';
-    ctx.font = `900 36px ${KFONT}`;
-    ctx.fillText(gear, cx, cy + 147);
-
-    // 방향지시등 화살표 (좌/우 녹색)
-    ctx.fillStyle = '#3ddc74';
-    ctx.beginPath();
-    ctx.moveTo(cx - 150, cy - 120); ctx.lineTo(cx - 128, cy - 138); ctx.lineTo(cx - 128, cy - 128);
-    ctx.lineTo(cx - 108, cy - 128); ctx.lineTo(cx - 108, cy - 112); ctx.lineTo(cx - 128, cy - 112); ctx.lineTo(cx - 128, cy - 102); ctx.closePath(); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(cx + 150, cy - 120); ctx.lineTo(cx + 128, cy - 138); ctx.lineTo(cx + 128, cy - 128);
-    ctx.lineTo(cx + 108, cy - 128); ctx.lineTo(cx + 108, cy - 112); ctx.lineTo(cx + 128, cy - 112); ctx.lineTo(cx + 128, cy - 102); ctx.closePath(); ctx.fill();
-
-    // 시계 + 주행거리
-    ctx.fillStyle = '#93a8bf';
-    ctx.font = `700 22px ${KFONT}`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('12:48', cx, cy - 128);
-    ctx.font = `700 18px ${KFONT}`;
-    ctx.fillText('ODO 01234 km', cx, cy + 200);
-
-    // 연료 게이지 (오른쪽) / 수온 게이지 (왼쪽)
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#9fb6d1'; ctx.font = `800 20px ${KFONT}`;
-    ctx.fillText('F', cx + 112, cy + 190);
-    ctx.fillStyle = '#26313f'; ctx.fillRect(cx + 130, cy + 180, 62, 13);
-    ctx.fillStyle = '#ffb02e'; ctx.fillRect(cx + 130, cy + 180, 48, 13);
+    // 푸른 백라이트 LCD
+    const lg = ctx.createLinearGradient(0, 0, 0, H);
+    lg.addColorStop(0, '#3a9bff');
+    lg.addColorStop(0.5, '#0f63da');
+    lg.addColorStop(1, '#093a95');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.roundRect(0, 0, W, H, 34); ctx.fill();
+    ctx.strokeStyle = '#8fd6ff'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.roundRect(4, 4, W - 8, H - 8, 30); ctx.stroke();
+    // 유리 반사
+    ctx.fillStyle = 'rgba(255,255,255,0.13)';
+    ctx.beginPath(); ctx.roundRect(10, 10, W - 20, H * 0.42, 22); ctx.fill();
+    // 방향지시등 화살표 (초록)
+    ctx.fillStyle = '#5dff9a';
+    const arrow = (ax, dir) => {
+      ctx.beginPath();
+      ctx.moveTo(ax + dir * 20, 28); ctx.lineTo(ax, 16); ctx.lineTo(ax, 22);
+      ctx.lineTo(ax - dir * 20, 22); ctx.lineTo(ax - dir * 20, 34); ctx.lineTo(ax, 34); ctx.lineTo(ax, 40);
+      ctx.closePath(); ctx.fill();
+    };
+    arrow(48, -1); arrow(W - 48, 1);
+    // 시계
+    ctx.fillStyle = '#e6f5ff';
+    ctx.font = `800 24px ${KFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('12:48', W / 2, 30);
+    // 큰 속도
+    ctx.save();
+    ctx.shadowColor = 'rgba(220,245,255,0.95)'; ctx.shadowBlur = 12;
+    ctx.fillStyle = '#f6fcff';
+    ctx.font = `900 104px ${KFONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(k), W / 2 - 24, 104);
+    ctx.restore();
+    ctx.fillStyle = '#bfe3ff';
+    ctx.font = `800 22px ${KFONT}`; ctx.textAlign = 'left';
+    ctx.fillText('km/h', W / 2 + 52, 122);
+    // 기어
+    ctx.fillStyle = gear === 'N' ? '#3dff8a' : '#ffe066';
+    ctx.font = `900 44px ${KFONT}`; ctx.textAlign = 'center';
+    ctx.fillText(gear, W - 54, 88);
+    ctx.strokeStyle = 'rgba(220,240,255,0.55)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(W - 84, 62, 60, 52, 12); ctx.stroke();
+    // 아래 줄
+    ctx.fillStyle = '#cfeaff';
+    ctx.font = `700 17px ${KFONT}`; ctx.textAlign = 'left';
+    ctx.fillText('ODO 01234 km', 20, H - 22);
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#9fb6d1';
-    ctx.fillText('T', cx - 112, cy + 190);
-    ctx.fillStyle = '#26313f'; ctx.fillRect(cx - 192, cy + 180, 62, 13);
-    ctx.fillStyle = '#4da3ff'; ctx.fillRect(cx - 192, cy + 180, 32, 13);
-
+    ctx.font = `800 14px ${KFONT}`;
+    ctx.fillText('F', W - 118, H - 32);
+    for (let i = 0; i < 4; i++) { ctx.fillStyle = i < 3 ? '#ffd24a' : '#1b5fb5'; ctx.fillRect(W - 112 + i * 22, H - 40, 16, 12); }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#cfeaff';
+    ctx.fillText('T', W - 190, H - 32);
+    for (let i = 0; i < 4; i++) { ctx.fillStyle = i < 2 ? '#5fe0ff' : '#1b5fb5'; ctx.fillRect(W - 172 + i * 22, H - 40, 16, 12); }
     texture.needsUpdate = true;
   };
   draw(0);
   return { texture, set: draw };
 }
 
-// ---------- v3: 아퀼라 300S(GV300S) 스타일 시험용 모터사이클 + 응시자 ----------
+// ---------- v4: 바이크 3종 & 헬멧 5색 (외형만 바뀜 — 주행 물리·축거·타이어 접지면 판정은 공식 그대로!) ----------
+export const BIKE_STYLES = [
+  { id: 'cruiser', name: '아퀼라 300S', short: '크루저', icon: '🏍️' },
+  { id: 'naked', name: '네이키드 스트리트', short: '네이키드', icon: '⚡' },
+  { id: 'classic', name: '클래식 레트로', short: '클래식', icon: '🎩' },
+  { id: 'bobber', name: '커스텀 바버', short: '커스텀 바버', icon: '🖤' },
+];
+export const HELMET_COLORS = [
+  { id: 'white', name: '화이트', hex: 0xf2f4f7, stripe: 0x15171b },
+  { id: 'black', name: '블랙', hex: 0x1c1f25, stripe: 0x8f98a6 },
+  { id: 'red', name: '레드', hex: 0xc41f2a, stripe: 0xf2f4f7 },
+  { id: 'mint', name: '민트', hex: 0x3fd0b0, stripe: 0x123b33 },
+  { id: 'gold', name: '골드', hex: 0xd9a83c, stripe: 0x2a2213 },
+];
+
+// ---------- v4: 아퀼라 300S / 네이키드 / 클래식 스타일 시험용 모터사이클 + 응시자 ----------
 export function createBike(opts = {}) {
   const parked = !!opts.parked;
+  const style = opts.style === 'naked' || opts.style === 'classic' || opts.style === 'bobber' ? opts.style : 'cruiser';
+  const helmetSpec = HELMET_COLORS.find((h) => h.id === opts.helmetColor) || HELMET_COLORS[0];
   const yaw = new THREE.Group();
   const lean = new THREE.Group();
   yaw.add(lean);
@@ -1265,32 +1620,46 @@ export function createBike(opts = {}) {
     darkMetal: std({ color: 0x22252b, roughness: 0.44, metalness: 0.68 }),
     black: std({ color: 0x101114, roughness: 0.52, metalness: 0.25 }),
     matte: std({ color: 0x16181c, roughness: 0.9, metalness: 0.05 }),
-    tank: phys({ color: 0x121419, roughness: 0.32, metalness: 0.5, clearcoat: 0.85, clearcoatRoughness: 0.1, envMapIntensity: 1.3 }),
+    tank: style === 'bobber'
+      ? phys({ color: 0xf2f1ec, roughness: 0.22, metalness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.35 })
+      : style === 'naked'
+        ? std({ color: 0x4a5661, roughness: 0.28, metalness: 0.74, envMapIntensity: 1.55 })
+        : style === 'classic'
+          ? phys({ color: 0x0f5f4e, roughness: 0.2, metalness: 0.38, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.55 })
+          : phys({ color: 0x121419, roughness: 0.32, metalness: 0.5, clearcoat: 0.85, clearcoatRoughness: 0.1, envMapIntensity: 1.3 }),
     fender: phys({ color: 0x101216, roughness: 0.46, metalness: 0.35, clearcoat: 0.45, clearcoatRoughness: 0.25, envMapIntensity: 1.05 }),
     gloss: phys({ color: 0x0b0c0f, roughness: 0.12, metalness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.4 }),
     leather: std({ color: 0x1b1917, roughness: 0.66 }),
+    brownLeather: std({ color: 0x5a3a22, roughness: 0.72 }),
     rubber: std({ color: 0x0d0e10, roughness: 0.92 }),
     jacket: std({ color: 0x2a3546, roughness: 0.8 }),
     pants: std({ color: 0x202631, roughness: 0.85 }),
     boot: std({ color: 0x121418, roughness: 0.66 }),
-    helmet: phys({ color: 0xf2f4f7, roughness: 0.2, metalness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.3 }),
+    helmet: phys({ color: helmetSpec.hex, roughness: 0.2, metalness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.3 }),
+    helmetStripe: std({ color: helmetSpec.stripe, roughness: 0.42, metalness: 0.2 }),
     visor: phys({ color: 0x07090c, roughness: 0.04, metalness: 0.65, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.7 }),
     skin: std({ color: 0xd8a886, roughness: 0.8 }),
     light: std({ color: 0xfff7e4, emissive: 0xfff0c4, emissiveIntensity: 0.95, roughness: 0.25 }),
     halo: new THREE.MeshBasicMaterial({ color: 0xeef8ff, toneMapped: false }),
-    amber: std({ color: 0xff9a1f, emissive: 0xff7a00, emissiveIntensity: 0.75, roughness: 0.35 }),
+    amber: std({ color: 0xffa22a, emissive: 0xff8500, emissiveIntensity: 1.25, roughness: 0.32 }),
     tail: std({ color: 0xd8232a, emissive: 0xc11a20, emissiveIntensity: 0.7, roughness: 0.3 }),
     vest: std({ color: 0xff7a00, emissive: 0x4a1e00, emissiveIntensity: 0.2, roughness: 0.65 }),
     spring: std({ color: 0x15171b, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.25 }),
   };
 
   const WHEEL_R = 0.305;
+  // v4 커스텀 바버: 노란 타이어 사이드월 원호 레터링 (BAJEULMO / MAGAZINE)
+  const bobberSideMat = style === 'bobber'
+    ? new THREE.MeshBasicMaterial({ map: makeTireSidewallTexture(), transparent: true, alphaTest: 0.08, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
+    : null;
 
   // ---------- 바퀴 (검정 멀티스포크 알로이 + 브레이크 디스크/캘리퍼 + 뚱뚱한 보버 타이어) ----------
   const makeWheel = (isFront) => {
     const w = new THREE.Group();
-    const ringR = isFront ? 0.225 : 0.228;
-    const tubeR = isFront ? 0.078 : 0.085; // 앞 120/80-16, 뒤 150/80-15
+    // v4 커스텀 바버: 뚱뚱한 앞/뒤 타이어 (같은 외경 유지 — 접지면 판정 무관, 외형만)
+    const bob = style === 'bobber';
+    const ringR = bob ? (isFront ? 0.205 : 0.198) : (isFront ? 0.225 : 0.228);
+    const tubeR = bob ? (isFront ? 0.095 : 0.105) : (isFront ? 0.078 : 0.085); // 앞 120/80-16, 뒤 150/80-15
     const tire = new THREE.Mesh(new THREE.TorusGeometry(ringR, tubeR, 16, 36), M.tire);
     tire.rotation.y = Math.PI / 2;
     w.add(tire);
@@ -1300,23 +1669,41 @@ export function createBike(opts = {}) {
       sw.rotation.y = Math.PI / 2;
       sw.position.x = sx * tubeR * 0.72;
       w.add(sw);
+      // v4 커스텀 바버: 노란 사이드월 포인트 링 + 원호 레터링 (BAJEULMO / MAGAZINE)
+      if (bob) {
+        const yl = new THREE.Mesh(new THREE.TorusGeometry(ringR + tubeR * 0.38, 0.005, 6, 36), std({ color: 0xf2c21a, roughness: 0.45, metalness: 0.05, emissive: 0x2a2000, emissiveIntensity: 0.25 }));
+        yl.rotation.y = Math.PI / 2;
+        yl.position.x = sx * tubeR * 0.82;
+        w.add(yl);
+        const rIn = ringR + tubeR * 0.45, rOut = ringR + tubeR * 0.79;
+        const sideRing = new THREE.Mesh(new THREE.RingGeometry(rIn, rOut, 56), bobberSideMat);
+        sideRing.rotation.y = sx * Math.PI / 2;
+        sideRing.position.x = sx * tubeR * 0.86;
+        sideRing.renderOrder = 2;
+        w.add(sideRing);
+      }
     }
     const rimR = ringR - tubeR * 0.62;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(rimR, 0.03, 10, 30), M.rim);
+    const rimMat = style === 'classic' ? M.chrome : M.rim;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(rimR, 0.03, 10, 30), rimMat);
     rim.rotation.y = Math.PI / 2;
     w.add(rim);
-    const rimInner = new THREE.Mesh(new THREE.TorusGeometry(rimR - 0.045, 0.018, 8, 26), M.rim);
+    const rimInner = new THREE.Mesh(new THREE.TorusGeometry(rimR - 0.045, style === 'classic' ? 0.012 : 0.018, 8, 26), rimMat);
     rimInner.rotation.y = Math.PI / 2;
     w.add(rimInner);
-    // 멀티스포크 (10개 — 검정 알로이)
-    const nSp = isFront ? 10 : 12;
+    // 멀티스포크 — 크루저·네이키드: 검정 알로이 10/12개 / 클래식: 가는 크롬 와이어 스포크 20/24개
+    const classicSpokes = style === 'classic';
+    const nSp = classicSpokes ? (isFront ? 20 : 24) : (isFront ? 10 : 12);
     for (let i = 0; i < nSp; i++) {
-      const sp = new THREE.Mesh(new THREE.BoxGeometry(isFront ? 0.04 : 0.06, rimR * 1.9, 0.032), M.rim);
+      const sp = new THREE.Mesh(
+        new THREE.BoxGeometry(classicSpokes ? 0.016 : (isFront ? 0.04 : 0.06), rimR * 1.9, classicSpokes ? 0.018 : 0.032),
+        rimMat
+      );
       sp.rotation.x = (i / nSp) * Math.PI;
       w.add(sp);
     }
     // 허브
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, isFront ? 0.13 : 0.16, 14), M.darkMetal);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, isFront ? 0.13 : 0.16, 14), classicSpokes ? M.chrome : M.darkMetal);
     hub.rotation.z = Math.PI / 2;
     w.add(hub);
     // 브레이크 디스크 (앞 270mm·뒤 250mm — 4P/2P 실루엣)
@@ -1384,12 +1771,21 @@ export function createBike(opts = {}) {
   stemNut.position.set(0, 0.19, 0.0);
   steerGroup.add(stemNut);
 
-  // 앞 보버 펜더 (v3.1: 타이어 폭에 맞게 넓히고 앞쪽으로 감싸 1인칭에서 윗면·앞코가 또렷이 보이게)
-  const fenderMatFront = phys({ color: 0x8f98a6, roughness: 0.16, metalness: 0.92, clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.7 });
-  const ffender = new THREE.Mesh(new THREE.TorusGeometry(0.365, 0.046, 12, 32, 2.55), fenderMatFront);
+  // 앞 보버 펜더 (v4: 스타일별 — 크루저 크롬 / 네이키드 숏 매트블랙 / 클래식 풀 크롬 / 커스텀 바버 초쇼트)
+  const fenderMatFront = style === 'classic'
+    ? M.chrome
+    : style === 'naked'
+      ? phys({ color: 0x1a1d22, roughness: 0.42, metalness: 0.35, clearcoat: 0.4, clearcoatRoughness: 0.25, envMapIntensity: 1.0 })
+      : style === 'bobber'
+        ? std({ color: 0x121418, roughness: 0.5, metalness: 0.3 })
+        : phys({ color: 0x8f98a6, roughness: 0.16, metalness: 0.92, clearcoat: 1.0, clearcoatRoughness: 0.06, envMapIntensity: 1.7 });
+  const ffender = new THREE.Mesh(
+    new THREE.TorusGeometry(style === 'classic' ? 0.372 : 0.365, style === 'classic' ? 0.052 : 0.046, 12, 32, style === 'naked' ? 1.85 : (style === 'bobber' ? 1.3 : 2.55)),
+    fenderMatFront
+  );
   ffender.rotation.y = Math.PI / 2;
-  ffender.rotation.z = 0.42;
-  ffender.scale.x = 1.7;
+  ffender.rotation.z = style === 'naked' ? 0.78 : (style === 'bobber' ? 1.2 : 0.42);
+  ffender.scale.x = style === 'naked' ? 1.45 : (style === 'classic' ? 1.78 : (style === 'bobber' ? 1.6 : 1.7));
   ffender.position.set(0, FA.y, FA.z);
   ffender.castShadow = true;
   steerGroup.add(ffender);
@@ -1398,46 +1794,84 @@ export function createBike(opts = {}) {
     rod(steerGroup, sx, FA.y + 0.05, FA.z - 0.10, sx, FA.y + 0.27, FA.z - 0.10, 0.008, M.darkMetal, 6);
   }
 
-  // ---------- 라운드 클래식 헤드라이트 (블랙 버킷 + 크롬 베젤 + 할로 LED) ----------
+  // ---------- v4: 스타일별 헤드라이트 (같은 위치 — 1인칭 시야 그대로) ----------
   // v3.1: 1인칭에서 헤드라이트 아래로 앞 펜더·타이어 윗면이 보이도록 살짝 올리고 뒤로 붙임
   const hl = new THREE.Group();
   hl.position.set(0, 0.115, 0.165);
-  // v3.1: 1인칭에서 헤드라이트 아래로 앞 펜더·타이어 윗면이 보이도록 클래식 17cm 램프로 줄이고 살짝 올림
-  const hlBucket = new THREE.Mesh(new THREE.SphereGeometry(0.086, 22, 16), M.gloss);
-  hlBucket.scale.set(1, 1, 1.18);
-  hlBucket.position.z = -0.02;
-  hl.add(hlBucket);
-  const hlBezel = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 12, 36), M.chrome);
-  hlBezel.position.z = 0.082;
-  hl.add(hlBezel);
-  const hlLens = new THREE.Mesh(new THREE.CircleGeometry(0.074, 36), M.light);
-  hlLens.position.z = 0.08;
-  hl.add(hlLens);
-  const hlHalo = new THREE.Mesh(new THREE.RingGeometry(0.056, 0.07, 36), M.halo);
-  hlHalo.position.z = 0.083;
-  hl.add(hlHalo);
-  const hlCore = new THREE.Mesh(new THREE.CircleGeometry(0.042, 28), M.light);
-  hlCore.position.z = 0.084;
-  hl.add(hlCore);
+  if (style === 'classic') {
+    // 클래식 — 큰 크롬 버킷 + 크롬 베젤 + 따뜻한 할로곤
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.098, 24, 16), M.chrome);
+    b.scale.set(1, 1, 1.16); b.position.z = -0.025; hl.add(b);
+    const bez = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.014, 12, 36), M.chrome);
+    bez.position.z = 0.088; hl.add(bez);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.086, 36), M.light);
+    lens.position.z = 0.086; hl.add(lens);
+    const grid = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.084, 36), new THREE.MeshBasicMaterial({ color: 0xfff3cf, transparent: true, opacity: 0.25, toneMapped: false }));
+    grid.position.z = 0.088; hl.add(grid);
+  } else if (style === 'naked') {
+    // 네이키드 — 매트 블랙 LED 라운드 램프 + 강한 화이트 LED 링
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.09, 22, 16), M.matte);
+    b.scale.set(1, 1, 1.08); b.position.z = -0.028; hl.add(b);
+    const bez = new THREE.Mesh(new THREE.TorusGeometry(0.084, 0.010, 12, 36), M.darkMetal);
+    bez.position.z = 0.076; hl.add(bez);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.078, 36), M.halo);
+    lens.position.z = 0.074; hl.add(lens);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.048, 0.062, 36), M.light);
+    ring.position.z = 0.078; hl.add(ring);
+    const core = new THREE.Mesh(new THREE.CircleGeometry(0.032, 24), M.light);
+    core.position.z = 0.079; hl.add(core);
+  } else {
+    // 크루저(아퀼라 300S) — 기존 그대로 / 커스텀 바버: 같은 형태에 매트 블랙 버킷
+    const hlBucket = new THREE.Mesh(new THREE.SphereGeometry(0.086, 22, 16), style === 'bobber' ? M.matte : M.gloss);
+    hlBucket.scale.set(1, 1, 1.18);
+    hlBucket.position.z = -0.02;
+    hl.add(hlBucket);
+    const hlBezel = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 12, 36), M.chrome);
+    hlBezel.position.z = 0.082;
+    hl.add(hlBezel);
+    const hlLens = new THREE.Mesh(new THREE.CircleGeometry(0.074, 36), M.light);
+    hlLens.position.z = 0.08;
+    hl.add(hlLens);
+    const hlHalo = new THREE.Mesh(new THREE.RingGeometry(0.056, 0.07, 36), M.halo);
+    hlHalo.position.z = 0.083;
+    hl.add(hlHalo);
+    const hlCore = new THREE.Mesh(new THREE.CircleGeometry(0.042, 28), M.light);
+    hlCore.position.z = 0.084;
+    hl.add(hlCore);
+  }
   // 헤드라이트 브래킷
   for (const sx of [-0.1, 0.1]) {
     rod(steerGroup, sx * 0.65, 0.05, 0.06, sx * 0.6, 0.03, 0.13, 0.012, M.darkMetal, 6);
   }
   steerGroup.add(hl);
-  // 라운드 클래식 방향지시등 (앰버 볼 — 헤드라이트 양옆 아래)
+  // v4: 야간·노을·비 올 때 켜지는 실제 헤드라이트 스포트라이트
+  const headSpot = new THREE.SpotLight(0xfff1cf, 0, 40, 0.58, 0.7, 1.15);
+  headSpot.position.set(0, 0.115, 0.26);
+  const headTarget = new THREE.Object3D();
+  headTarget.position.set(0, -0.25, 9);
+  steerGroup.add(headSpot);
+  steerGroup.add(headTarget);
+  headSpot.target = headTarget;
+  headSpot.visible = false;
+  // 라운드 클래식 방향지시등 (v4: 참고 영상처럼 더 또렷한 주황 윙커 — 크롬 스토크 + 큰 앰버 볼)
   for (const sx of [-1, 1]) {
-    rod(steerGroup, sx * 0.12, 0.01, 0.05, sx * 0.175, -0.045, 0.15, 0.008, M.chrome, 6);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.027, 12, 10), M.amber);
-    bulb.position.set(sx * 0.18, -0.05, 0.165);
+    rod(steerGroup, sx * 0.085, -0.01, 0.09, sx * 0.235, -0.05, 0.20, 0.010, M.chrome, 8);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.03, 12), M.chrome);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(sx * 0.24, -0.05, 0.225);
+    steerGroup.add(collar);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 12), M.amber);
+    bulb.scale.set(1, 1, 0.8);
+    bulb.position.set(sx * 0.243, -0.05, 0.254);
     steerGroup.add(bulb);
   }
 
   // ---------- 플랫 알루미늄 테이퍼드 핸들바 + 클래식 그립 + 레버 + 미러 + 라운드 포드 계기판 ----------
   const mirrors = [];
-  const BAR = { y: 0.245, z: -0.035 };
-  // 라이저
+  const BAR = { y: style === 'bobber' ? 0.205 : 0.245, z: style === 'bobber' ? -0.05 : -0.035 };
+  // 라이저 (바버는 짧은 로우 라이저 — 로우 드래그 핸들바)
   for (const sx of [-0.055, 0.055]) {
-    rod(steerGroup, sx, 0.185, 0.0, sx, BAR.y - 0.005, BAR.z, 0.019, M.darkMetal, 10);
+    rod(steerGroup, sx, style === 'bobber' ? 0.19 : 0.185, 0.0, sx, BAR.y - 0.005, BAR.z, 0.019, M.darkMetal, 10);
   }
   const barClamp = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.034, 0.055), M.darkMetal);
   barClamp.position.set(0, BAR.y + 0.005, BAR.z);
@@ -1447,26 +1881,32 @@ export function createBike(opts = {}) {
   for (const sx of [-1, 1]) {
     rod(steerGroup, sx * 0.12, BAR.y, BAR.z, sx * 0.21, BAR.y + 0.006, BAR.z - 0.012, 0.0145, M.black, 10);
     rod(steerGroup, sx * 0.21, BAR.y + 0.006, BAR.z - 0.012, sx * 0.27, BAR.y + 0.002, BAR.z - 0.004, 0.0135, M.black, 10);
-    // 클래식 배럴 그립 (굵은 고무 + 링 홈)
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.029, 0.135, 14), M.rubber);
+    // 클래식 배럴 그립 (굵은 고무 + 링 홈 — 참고 영상 비율)
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.032, 0.135, 14), M.rubber);
     grip.rotation.z = Math.PI / 2;
     grip.position.set(sx * 0.3375, BAR.y + 0.002, BAR.z - 0.004);
     steerGroup.add(grip);
     for (const gx of [0.30, 0.3375, 0.375]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.004, 6, 16), M.rubber);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.004, 6, 16), M.rubber);
       ring.rotation.y = Math.PI / 2;
       ring.position.set(sx * gx, BAR.y + 0.002, BAR.z - 0.004);
       steerGroup.add(ring);
     }
-    // 바엔드 웨이트
-    const endW = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 12), M.chrome);
+    // 바엔드 웨이트 (작은 크롬 캡)
+    const endW = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.024, 12), M.chrome);
     endW.rotation.z = Math.PI / 2;
-    endW.position.set(sx * 0.42, BAR.y + 0.002, BAR.z - 0.004);
+    endW.position.set(sx * 0.414, BAR.y + 0.002, BAR.z - 0.004);
     steerGroup.add(endW);
     // 스위치 하우징
     const sw = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.048, 0.06), M.black);
     sw.position.set(sx * 0.245, BAR.y, BAR.z - 0.005);
     steerGroup.add(sw);
+    // v4: 오른쪽 스위치 하우징의 빨간 킬스위치 (참고 영상)
+    if (sx === -1) {
+      const kill = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.016, 0.032), std({ color: 0xd8201e, emissive: 0x8a120c, emissiveIntensity: 0.9, roughness: 0.35 }));
+      kill.position.set(sx * 0.232, BAR.y + 0.032, BAR.z + 0.012);
+      steerGroup.add(kill);
+    }
     // 브레이크/클러치 레버 (크롬)
     rod(steerGroup, sx * 0.25, BAR.y, BAR.z + 0.03, sx * 0.395, BAR.y - 0.004, BAR.z + 0.075, 0.008, M.chrome, 8);
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), M.chrome);
@@ -1478,29 +1918,32 @@ export function createBike(opts = {}) {
     mirHead.position.set(sx * 0.345, BAR.y + 0.20, BAR.z - 0.025);
     mirHead.rotation.y = Math.PI - sx * 0.16;
     mirHead.rotation.x = 0.1;
-    const mirBack = new THREE.Mesh(new THREE.CircleGeometry(0.068, 24), M.gloss);
+    const mirBack = new THREE.Mesh(new THREE.CircleGeometry(0.075, 24), M.gloss);
     mirBack.scale.set(1.06, 0.92, 1);
     mirBack.position.z = -0.006;
     mirBack.rotation.y = Math.PI;
     mirHead.add(mirBack);
-    const mirRim = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.007, 10, 28), M.chrome);
+    const mirRim = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.008, 10, 28), M.chrome);
     mirRim.scale.set(1.06, 0.92, 1);
     mirHead.add(mirRim);
     // v3.1: 실시간 후방 미러 — Game이 WebGLRenderTarget 텍스처를 map으로 갈아끼운다(초기값은 정적 폴백).
     const mirMat = new THREE.MeshBasicMaterial({ map: makeMirrorTexture(), toneMapped: false });
-    const mirGlass = new THREE.Mesh(new THREE.CircleGeometry(0.063, 24), mirMat);
+    const mirGlass = new THREE.Mesh(new THREE.CircleGeometry(0.070, 24), mirMat);
     mirGlass.scale.set(1.06, 0.92, 1);
     mirHead.add(mirGlass);
     const mirStem = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.05, 6), M.darkMetal);
-    mirStem.position.set(0, -0.07, -0.004);
+    mirStem.position.set(0, -0.078, -0.004);
     mirHead.add(mirStem);
     steerGroup.add(mirHead);
     mirrors.push({ side: sx, head: mirHead, glass: mirGlass, mat: mirMat });
   }
 
-  // 라운드 클래식 계기 포드 (아날로그 RPM + LCD 속도/기어/연료/수온) — v3.1: 8.5cm 소형 포드·살짝 올림(1인칭 시야)
+  // 라운드 클래식 타코미터 포드 — v4: 아퀼라 300 비대칭 계기판 (왼쪽 원형 타코미터 + 오른쪽 반원 푸른 백라이트 LCD)
+  const gOff = style === 'bobber' ? -0.038 : 0;   // 바버: 로우 드래그 바에 맞춰 계기판도 약간 내림
   const gaugeGroup = new THREE.Group();
-  gaugeGroup.position.set(0, 0.315, -0.075);
+  gaugeGroup.position.set(0.122, 0.312 + gOff, -0.07);
+  gaugeGroup.rotation.order = 'YXZ';
+  gaugeGroup.rotation.y = 0.28;
   gaugeGroup.rotation.x = 0.92;
   const podBody = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.08, 28), M.gloss);
   podBody.rotation.x = Math.PI / 2;
@@ -1509,27 +1952,45 @@ export function createBike(opts = {}) {
   podBack.scale.set(1, 1, 0.45);
   podBack.position.z = 0.035;
   gaugeGroup.add(podBack);
-  const podBezel = new THREE.Mesh(new THREE.TorusGeometry(0.083, 0.01, 12, 36), M.chrome);
+  const podBezel = new THREE.Mesh(new THREE.TorusGeometry(0.083, 0.011, 12, 36), M.chrome);
   podBezel.position.z = -0.047;
   gaugeGroup.add(podBezel);
-  const speedo = parked ? null : makeSpeedo();
+  const tach = parked ? null : makeTachometer();
+  const lcd = parked ? null : makeLcdGauge();
   const dialMat = new THREE.MeshBasicMaterial({
-    map: speedo ? speedo.texture : new THREE.CanvasTexture(document.createElement('canvas')),
+    map: tach ? tach.texture : new THREE.CanvasTexture(document.createElement('canvas')),
     toneMapped: false,
   });
   const dial = new THREE.Mesh(new THREE.CircleGeometry(0.076, 36), dialMat);
   dial.position.z = -0.048;
   dial.rotation.y = Math.PI;
   gaugeGroup.add(dial);
-  // 포드 브래킷
-  rod(steerGroup, 0, 0.21, -0.03, 0, 0.28, -0.075, 0.014, M.darkMetal, 8);
+  rod(steerGroup, 0.055, 0.21, -0.03, 0.118, 0.278 + gOff, -0.07, 0.014, M.darkMetal, 8);
   steerGroup.add(gaugeGroup);
-  const gauge = { set: (kmh) => { if (speedo) speedo.set(kmh); } };
+  // 오른쪽 LCD 유닛 (반원 느낌의 작은 푸른 백라이트 창 — 타코미터 오른쪽에 나란히)
+  const lcdGroup = new THREE.Group();
+  lcdGroup.position.set(-0.058, 0.292 + gOff, -0.056);
+  lcdGroup.rotation.order = 'YXZ';
+  lcdGroup.rotation.y = -0.18;
+  lcdGroup.rotation.x = 0.98;
+  const lcdBody = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.080, 0.028), M.gloss);
+  lcdGroup.add(lcdBody);
+  const lcdMat = new THREE.MeshBasicMaterial({
+    map: lcd ? lcd.texture : new THREE.CanvasTexture(document.createElement('canvas')),
+    toneMapped: false,
+  });
+  const lcdFace = new THREE.Mesh(new THREE.PlaneGeometry(0.120, 0.071), lcdMat);
+  lcdFace.position.z = -0.0152;
+  lcdFace.rotation.y = Math.PI;
+  lcdGroup.add(lcdFace);
+  rod(steerGroup, -0.02, 0.21, -0.03, -0.054, 0.258 + gOff, -0.056, 0.011, M.darkMetal, 8);
+  steerGroup.add(lcdGroup);
+  const gauge = { set: (kmh) => { if (tach) tach.set(kmh); if (lcd) lcd.set(kmh); } };
 
   // ======================================================================
   //                       차체 — 아퀼라 300S 보버 크루저
   // ======================================================================
-  // 티어드롭 연료탱크 (Lathe — 매트 블랙, 앞이 넓고 뒤로 흐르는 물방울)
+  // ---------- v4: 스타일별 연료탱크 (같은 Lathe 기본형 — 크기·재질·데칼만 변경) ----------
   const tankPts = [];
   const nProf = 22;
   const tankHL = 0.30;
@@ -1541,67 +2002,125 @@ export function createBike(opts = {}) {
   const tankGeo = new THREE.LatheGeometry(tankPts, 28);
   tankGeo.rotateX(Math.PI / 2);
   const tank = new THREE.Mesh(tankGeo, M.tank);
-  tank.scale.set(1.16, 0.76, 1);
-  tank.position.set(0, 0.875, 0.11);
+  if (style === 'naked') { tank.scale.set(1.2, 0.74, 0.94); tank.position.set(0, 0.88, 0.1); }
+  else if (style === 'classic') { tank.scale.set(1.1, 0.84, 1.02); tank.position.set(0, 0.885, 0.1); }
+  else if (style === 'bobber') { tank.scale.set(1.0, 0.70, 0.84); tank.position.set(0, 0.9, 0.09); }   // 화이트 피넛 탱크
+  else { tank.scale.set(1.16, 0.76, 1); tank.position.set(0, 0.875, 0.11); }
   tank.castShadow = true;
   lean.add(tank);
-  // 탱크 무릎 그립 패드 (양쪽)
+  // 탱크 무릎 그립 패드 (크루저·네이키드) / 크롬 사이드 패널 (클래식) / 매트 블랙 패드 (바버)
   for (const sx of [-1, 1]) {
-    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), M.matte);
-    pad.scale.set(0.28, 1.35, 1.5);
-    pad.position.set(sx * 0.146, 0.865, 0.17);
+    const padMat = style === 'classic' ? M.chrome : M.matte;
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), padMat);
+    pad.scale.set(style === 'classic' ? 0.2 : (style === 'bobber' ? 0.22 : 0.28), style === 'classic' ? 1.15 : 1.35, style === 'classic' ? 1.35 : 1.5);
+    pad.position.set(sx * (style === 'bobber' ? 0.128 : (style === 'naked' ? 0.152 : 0.146)), style === 'bobber' ? 0.885 : 0.865, 0.17);
     lean.add(pad);
-    // 실버 핀스트라이프 + AQUILA 300 데칼
+    // 핀스트라이프 + 스타일 데칼
     const decal = new THREE.Mesh(
       new THREE.PlaneGeometry(0.235, 0.059),
-      new THREE.MeshStandardMaterial({ map: makeTankDecalTexture(), transparent: true, alphaTest: 0.08, roughness: 0.45, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 })
+      new THREE.MeshStandardMaterial({ map: makeTankDecalTexture(style), transparent: true, alphaTest: 0.08, roughness: 0.45, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 })
     );
-    decal.position.set(sx * 0.153, 0.905, 0.16);
+    decal.position.set(sx * (style === 'bobber' ? 0.133 : (style === 'naked' ? 0.158 : (style === 'classic' ? 0.148 : 0.153))), style === 'bobber' ? 0.915 : 0.905, 0.16);
     decal.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+    decal.scale.setScalar(style === 'bobber' ? 0.86 : 1);
     lean.add(decal);
   }
-  // 연료 캡 (크롬)
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.045, 0.018, 16), M.chrome);
-  cap.position.set(0, 0.995, 0.27);
+  // 연료 캡 (크롬 — 바버는 블랙 캡)
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.045, 0.018, 16), style === 'bobber' ? M.black : M.chrome);
+  cap.position.set(0, style === 'classic' ? 1.005 : (style === 'naked' ? 0.99 : (style === 'bobber' ? 0.985 : 0.995)), style === 'bobber' ? 0.24 : 0.27);
   lean.add(cap);
 
-  // 다이아몬드 퀼팅 2중 시트 (낮은 710mm 보버 시트)
-  const seatMain = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.30, 6, 16), M.leather);
-  seatMain.rotation.x = Math.PI / 2;
-  seatMain.scale.set(1.18, 0.56, 1);
-  seatMain.position.set(0, 0.745, -0.42);
-  seatMain.castShadow = true;
-  lean.add(seatMain);
-  const seatRear = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.10, 6, 14), M.leather);
-  seatRear.rotation.x = Math.PI / 2;
-  seatRear.scale.set(1.2, 0.55, 1);
-  seatRear.position.set(0, 0.79, -0.72);
-  lean.add(seatRear);
-  // 시트 스티치 라인 (은색 얇은 링)
-  for (let i = 0; i < 4; i++) {
-    const st = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.004, 4, 20, Math.PI), std({ color: 0x4a4038, roughness: 0.7 }));
-    st.rotation.set(0, Math.PI / 2, Math.PI / 2);
-    st.scale.set(1.1, 0.5, 1);
-    st.position.set(0, 0.83, -0.26 - i * 0.14);
-    lean.add(st);
-  }
-  // 사이드 커버 (매트 블랙)
-  for (const sx of [-1, 1]) {
-    const sc = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.16, 0.34), M.matte);
-    sc.position.set(sx * 0.12, 0.68, -0.42);
-    lean.add(sc);
+  // ---------- v4: 스타일별 시트 ----------
+  if (style === 'naked') {
+    // 네이키드 — 짧은 싱글 시트 + 각진 테일 카울
+    const seatMain = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.22, 6, 16), M.leather);
+    seatMain.rotation.x = Math.PI / 2;
+    seatMain.scale.set(1.16, 0.54, 1);
+    seatMain.position.set(0, 0.755, -0.34);
+    seatMain.castShadow = true;
+    lean.add(seatMain);
+    const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.15, 0.36), M.tank);
+    cowl.position.set(0, 0.80, -0.69);
+    cowl.rotation.x = -0.16;
+    cowl.castShadow = true;
+    lean.add(cowl);
+    const cowlTip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.12), M.matte);
+    cowlTip.position.set(0, 0.855, -0.9);
+    lean.add(cowlTip);
+    for (const sx of [-1, 1]) {
+      const sc = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.12, 0.28), M.matte);
+      sc.position.set(sx * 0.115, 0.665, -0.42);
+      lean.add(sc);
+    }
+  } else if (style === 'classic') {
+    // 클래식 — 두툼한 갈색 벤치 시트 + 크롬 트림
+    const seatMain = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.40, 6, 16), M.brownLeather);
+    seatMain.rotation.x = Math.PI / 2;
+    seatMain.scale.set(1.2, 0.58, 1);
+    seatMain.position.set(0, 0.765, -0.46);
+    seatMain.castShadow = true;
+    lean.add(seatMain);
+    for (const sx of [-1, 1]) {
+      rod(lean, sx * 0.15, 0.70, -0.16, sx * 0.145, 0.72, -0.80, 0.012, M.chrome, 8);
+      const sc = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.13, 0.32), M.chrome);
+      sc.position.set(sx * 0.118, 0.685, -0.42);
+      lean.add(sc);
+    }
+  } else if (style === 'bobber') {
+    // v4 커스텀 바버 — 낮은 솔로 시트 + 크롬 스프링 + 짧은 사이드 커버
+    const seatMain = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.10, 6, 16), M.leather);
+    seatMain.rotation.x = Math.PI / 2;
+    seatMain.scale.set(1.26, 0.58, 1);
+    seatMain.position.set(0, 0.725, -0.30);
+    seatMain.castShadow = true;
+    lean.add(seatMain);
+    for (const sx of [-0.09, 0.09]) {
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.075, 10), M.chrome);
+      sp.position.set(sx, 0.675, -0.50);
+      lean.add(sp);
+    }
+    for (const sx of [-1, 1]) {
+      const sc = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.11, 0.26), M.matte);
+      sc.position.set(sx * 0.115, 0.65, -0.38);
+      lean.add(sc);
+    }
+  } else {
+    // 크루저 — 기존 다이아몬드 퀼팅 2중 시트 (낮은 710mm 보버 시트)
+    const seatMain = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.30, 6, 16), M.leather);
+    seatMain.rotation.x = Math.PI / 2;
+    seatMain.scale.set(1.18, 0.56, 1);
+    seatMain.position.set(0, 0.745, -0.42);
+    seatMain.castShadow = true;
+    lean.add(seatMain);
+    const seatRear = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.10, 6, 14), M.leather);
+    seatRear.rotation.x = Math.PI / 2;
+    seatRear.scale.set(1.2, 0.55, 1);
+    seatRear.position.set(0, 0.79, -0.72);
+    lean.add(seatRear);
+    for (let i = 0; i < 4; i++) {
+      const st = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.004, 4, 20, Math.PI), std({ color: 0x4a4038, roughness: 0.7 }));
+      st.rotation.set(0, Math.PI / 2, Math.PI / 2);
+      st.scale.set(1.1, 0.5, 1);
+      st.position.set(0, 0.83, -0.26 - i * 0.14);
+      lean.add(st);
+    }
+    for (const sx of [-1, 1]) {
+      const sc = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.16, 0.34), M.matte);
+      sc.position.set(sx * 0.12, 0.68, -0.42);
+      lean.add(sc);
+    }
   }
 
-  // ---------- V-트윈 296cc 엔진 (60° V + 다크 실버 냉각 핀) ----------
-  const crank = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.25, 0.42), M.darkMetal);
+  // ---------- V-트윈 296cc 엔진 (60° V + 다크 실버 냉각 핀 — 바버: 45° V + 블랙아웃)
+  const crank = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.25, 0.42), style === 'bobber' ? M.black : M.darkMetal);
   crank.position.set(0, 0.42, 0.0);
   lean.add(crank);
   for (const sx of [-1, 1]) {
-    const cc = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.055, 20), M.brushed);
+    const cc = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.055, 20), style === 'bobber' ? M.darkMetal : M.brushed);
     cc.rotation.z = Math.PI / 2;
     cc.position.set(sx * 0.155, 0.42, 0.02);
     lean.add(cc);
-    const cc2 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.065, 14), M.darkMetal);
+    const cc2 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.065, 14), style === 'bobber' ? M.black : M.darkMetal);
     cc2.rotation.z = Math.PI / 2;
     cc2.position.set(sx * 0.17, 0.42, 0.02);
     lean.add(cc2);
@@ -1610,26 +2129,29 @@ export function createBike(opts = {}) {
     const cg = new THREE.Group();
     cg.position.set(0, 0.52, zoff);
     cg.rotation.x = tilt;
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.25, 14), M.darkMetal);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.25, 14), style === 'bobber' ? M.black : M.darkMetal);
     core.position.y = 0.125;
     cg.add(core);
-    // 냉각 핀 7장 (다크 실버)
+    // 냉각 핀 7장 — 바버는 블랙아웃 핀
+    const finMat = style === 'bobber' ? M.darkMetal : M.darkSilver;
     for (let i = 0; i < 7; i++) {
-      const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.1, 0.013, 16), M.darkSilver);
+      const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.1, 0.013, 16), finMat);
       fin.position.y = 0.04 + i * 0.034;
       cg.add(fin);
     }
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.084, 0.045, 14), M.brushed);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.084, 0.045, 14), style === 'bobber' ? M.black : M.brushed);
     head.position.y = 0.275;
     cg.add(head);
-    const capHead = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.028, 14), M.darkSilver);
+    const capHead = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.028, 14), style === 'bobber' ? M.darkMetal : M.darkSilver);
     capHead.position.y = 0.305;
     cg.add(capHead);
     lean.add(cg);
     return cg;
   };
-  makeCylinder(0.42, 0.105);    // 앞 실린더 (+전방 24°)
-  makeCylinder(-0.42, -0.06);   // 뒤 실린더 (-후방 24°) → 60° V
+  // 바버 45° V트윈(±22.5°) / 기본 60° V트윈(±24°)
+  const vTilt = style === 'bobber' ? 0.3927 : 0.42;
+  makeCylinder(vTilt, 0.105);    // 앞 실린더 (+전방 24°)
+  makeCylinder(-vTilt, -0.06);   // 뒤 실린더 (-후방 24°) → 60° V
 
   // 프레임 튜브 (매트 블랙) — v3.1: 1인칭 시선(핸들 아래→앞 펜더)을 가리지 않도록 헤드튜브·백본·다운튜브 앞단을 살짝 낮춤
   rod(lean, 0, 0.955, 0.50, 0, 1.01, 0.455, 0.028, M.darkMetal, 10);  // 헤드튜브
@@ -1641,44 +2163,118 @@ export function createBike(opts = {}) {
   }
   rod(lean, -0.105, 0.42, -0.20, 0.105, 0.42, -0.20, 0.026, M.darkMetal, 8); // 스윙암 피벗
 
-  // ---------- 우측 트윈 스태거드 샷건 머플러 + 방열 커버 (bike right = -x) ----------
-  for (const sx of [-0.07, 0.07]) {
-    void sx;
-  }
-  const exUp = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.04, 0.70, 16), M.gloss);
-  exUp.rotation.x = Math.PI / 2 + 0.07;
-  exUp.position.set(-0.215, 0.45, -0.60);
-  lean.add(exUp);
-  const exUpTip = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.09, 16), M.chrome);
-  exUpTip.rotation.x = Math.PI / 2 + 0.07;
-  exUpTip.position.set(-0.215, 0.468, -0.975);
-  lean.add(exUpTip);
-  const exUpShield = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.058, 0.34, 16), M.matte);
-  exUpShield.rotation.x = Math.PI / 2 + 0.07;
-  exUpShield.position.set(-0.215, 0.437, -0.42);
-  lean.add(exUpShield);
-  const exLo = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.038, 0.60, 16), M.gloss);
-  exLo.rotation.x = Math.PI / 2 + 0.06;
-  exLo.position.set(-0.225, 0.365, -0.52);
-  lean.add(exLo);
-  const exLoTip = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.085, 16), M.chrome);
-  exLoTip.rotation.x = Math.PI / 2 + 0.06;
-  exLoTip.position.set(-0.225, 0.383, -0.84);
-  lean.add(exLoTip);
-  const exLoShield = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.053, 0.26, 16), M.matte);
-  exLoShield.rotation.x = Math.PI / 2 + 0.06;
-  exLoShield.position.set(-0.225, 0.35, -0.38);
-  lean.add(exLoShield);
-  // 배기 파이프 (실린더 → 머플러)
-  rod(lean, -0.07, 0.70, 0.20, -0.15, 0.47, 0.10, 0.025, M.chrome, 10);
-  rod(lean, -0.15, 0.47, 0.10, -0.205, 0.45, -0.20, 0.025, M.chrome, 10);
-  rod(lean, -0.07, 0.66, -0.10, -0.16, 0.42, -0.12, 0.024, M.chrome, 10);
-  rod(lean, -0.16, 0.42, -0.12, -0.215, 0.37, -0.20, 0.024, M.chrome, 10);
-  // 히트 실드 슬롯 장식 (어두운 작은 사각)
-  for (let i = 0; i < 4; i++) {
-    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.02, 0.03), M.black);
-    slot.position.set(-0.272, 0.44, -0.34 - i * 0.045);
-    lean.add(slot);
+  // ---------- v4: 스타일별 배기 — 크루저(기존 우측 트윈 샷건) / 네이키드(짧은 업스웩트) / 클래식(양쪽 크롬 피쉬테일) / 커스텀 바버(쇼트 듀얼) ----------
+  if (style === 'bobber') {
+    // v4 커스텀 바버: 짧고 굵은 듀얼 배기파이프 (오른쪽 2개, 블랙아웃 + 짙은 스틸 팁)
+    const tipMat = std({ color: 0x7a828c, roughness: 0.32, metalness: 0.85, envMapIntensity: 1.2 });
+    const up = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.34, 16), M.matte);
+    up.rotation.x = Math.PI / 2 + 0.06;
+    up.position.set(-0.235, 0.425, -0.44);
+    lean.add(up);
+    const upTip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 16), tipMat);
+    upTip.rotation.x = Math.PI / 2 + 0.06;
+    upTip.position.set(-0.235, 0.435, -0.625);
+    lean.add(upTip);
+    const lo = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.046, 0.28, 16), M.matte);
+    lo.rotation.x = Math.PI / 2 + 0.04;
+    lo.position.set(-0.245, 0.345, -0.36);
+    lean.add(lo);
+    const loTip = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.055, 16), tipMat);
+    loTip.rotation.x = Math.PI / 2 + 0.04;
+    loTip.position.set(-0.245, 0.35, -0.51);
+    lean.add(loTip);
+    rod(lean, -0.07, 0.68, 0.18, -0.16, 0.47, 0.05, 0.026, M.black, 10);
+    rod(lean, -0.16, 0.47, 0.05, -0.225, 0.445, -0.24, 0.026, M.black, 10);
+    rod(lean, -0.07, 0.63, -0.08, -0.17, 0.40, -0.10, 0.025, M.black, 10);
+    rod(lean, -0.17, 0.40, -0.10, -0.238, 0.36, -0.22, 0.025, M.black, 10);
+  } else if (style === 'naked') {
+    // 네이키드 — 매트 블랙 짧은 업스웩트 머플러 + 슬래쉬 크롬 팁
+    const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.042, 0.56, 16), M.matte);
+    ex.rotation.x = Math.PI / 2 - 0.16;
+    ex.position.set(-0.235, 0.50, -0.50);
+    lean.add(ex);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.08, 16), M.chrome);
+    tip.rotation.x = Math.PI / 2 - 0.16;
+    tip.position.set(-0.235, 0.545, -0.78);
+    lean.add(tip);
+    const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.06, 0.2, 16), M.darkMetal);
+    shield.rotation.x = Math.PI / 2 - 0.16;
+    shield.position.set(-0.235, 0.475, -0.34);
+    lean.add(shield);
+    rod(lean, -0.07, 0.70, 0.20, -0.16, 0.50, 0.05, 0.025, M.chrome, 10);
+    rod(lean, -0.16, 0.50, 0.05, -0.225, 0.465, -0.22, 0.025, M.chrome, 10);
+    // 네이키드 — 라디에이터 + 사이드 슈라우드 + 벨리팬
+    const rad = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.07), M.darkMetal);
+    rad.position.set(0, 0.60, 0.31);
+    rad.rotation.x = 0.18;
+    lean.add(rad);
+    for (const sx of [-1, 1]) {
+      const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.24, 0.20), M.tank);
+      shroud.position.set(sx * 0.17, 0.58, 0.22);
+      shroud.rotation.y = sx * -0.25;
+      lean.add(shroud);
+    }
+    const belly = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.42), M.matte);
+    belly.position.set(0, 0.29, 0.02);
+    lean.add(belly);
+  } else if (style === 'classic') {
+    // 클래식 — 양쪽으로 나오는 긴 크롬 피쉬테일 머플러 (진짜 클래식의 상징)
+    for (const sx of [-1, 1]) {
+      const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.74, 16), M.chrome);
+      ex.rotation.x = Math.PI / 2 + 0.03;
+      ex.position.set(sx * 0.225, 0.37, -0.58);
+      lean.add(ex);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.044, 0.12, 16), M.chrome);
+      tip.rotation.x = Math.PI / 2 + 0.12;
+      tip.position.set(sx * 0.225, 0.385, -0.99);
+      lean.add(tip);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.05, 16), M.darkMetal);
+      band.rotation.x = Math.PI / 2 + 0.03;
+      band.position.set(sx * 0.225, 0.372, -0.28);
+      lean.add(band);
+      rod(lean, sx * 0.07, 0.70, 0.20, sx * 0.16, 0.43, 0.02, 0.024, M.chrome, 10);
+      rod(lean, sx * 0.16, 0.43, 0.02, sx * 0.225, 0.40, -0.22, 0.024, M.chrome, 10);
+      // 클래식 크롬 크래시 바 (엔진 앞쪽 작은 ¸자 가드)
+      const bar = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 8, 20, Math.PI), M.chrome);
+      bar.rotation.set(0, Math.PI / 2, Math.PI / 2);
+      bar.position.set(sx * 0.21, 0.50, 0.12);
+      lean.add(bar);
+    }
+  } else {
+    // 크루저 — 기존 우측 트윈 스태거드 샷건 머플러 + 방열 커버 그대로
+    const exUp = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.04, 0.70, 16), M.gloss);
+    exUp.rotation.x = Math.PI / 2 + 0.07;
+    exUp.position.set(-0.215, 0.45, -0.60);
+    lean.add(exUp);
+    const exUpTip = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.09, 16), M.chrome);
+    exUpTip.rotation.x = Math.PI / 2 + 0.07;
+    exUpTip.position.set(-0.215, 0.468, -0.975);
+    lean.add(exUpTip);
+    const exUpShield = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.058, 0.34, 16), M.matte);
+    exUpShield.rotation.x = Math.PI / 2 + 0.07;
+    exUpShield.position.set(-0.215, 0.437, -0.42);
+    lean.add(exUpShield);
+    const exLo = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.038, 0.60, 16), M.gloss);
+    exLo.rotation.x = Math.PI / 2 + 0.06;
+    exLo.position.set(-0.225, 0.365, -0.52);
+    lean.add(exLo);
+    const exLoTip = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.085, 16), M.chrome);
+    exLoTip.rotation.x = Math.PI / 2 + 0.06;
+    exLoTip.position.set(-0.225, 0.383, -0.84);
+    lean.add(exLoTip);
+    const exLoShield = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.053, 0.26, 16), M.matte);
+    exLoShield.rotation.x = Math.PI / 2 + 0.06;
+    exLoShield.position.set(-0.225, 0.35, -0.38);
+    lean.add(exLoShield);
+    rod(lean, -0.07, 0.70, 0.20, -0.15, 0.47, 0.10, 0.025, M.chrome, 10);
+    rod(lean, -0.15, 0.47, 0.10, -0.205, 0.45, -0.20, 0.025, M.chrome, 10);
+    rod(lean, -0.07, 0.66, -0.10, -0.16, 0.42, -0.12, 0.024, M.chrome, 10);
+    rod(lean, -0.16, 0.42, -0.12, -0.215, 0.37, -0.20, 0.024, M.chrome, 10);
+    for (let i = 0; i < 4; i++) {
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.02, 0.03), M.black);
+      slot.position.set(-0.272, 0.44, -0.34 - i * 0.045);
+      lean.add(slot);
+    }
   }
 
   // ---------- 리어 서스펜션: 블랙 아웃 듀얼 코일오버 쇽 ----------
@@ -1713,8 +2309,12 @@ export function createBike(opts = {}) {
   rearWheel.position.set(0, WHEEL_R, -0.72);
   lean.add(rearWheel);
 
-  // 리어 짧은 보버 펜더 + LED 테일램프 + 라운드 방향지시등 + 번호판
-  const rfender = new THREE.Mesh(new THREE.TorusGeometry(0.355, 0.042, 10, 24, 1.5), M.fender);
+  // 리어 짧은 보버 펜더 (v4: 스타일별 크롬/매트/기본 — 바버는 타이어에 바짝 붙은 초쇼트 로우 펜더) + LED 테일램프 + 라운드 방향지시등 + 번호판
+  const rfenderMat = style === 'classic' ? M.chrome : (style === 'naked' || style === 'bobber') ? M.matte : M.fender;
+  const rfender = new THREE.Mesh(
+    new THREE.TorusGeometry(style === 'bobber' ? 0.368 : 0.355, style === 'classic' ? 0.048 : (style === 'bobber' ? 0.05 : 0.042), 10, 24, style === 'naked' ? 1.15 : (style === 'bobber' ? 0.95 : 1.5)),
+    rfenderMat
+  );
   rfender.rotation.y = Math.PI / 2;
   rfender.rotation.z = -0.22;
   rfender.position.set(0, WHEEL_R, -0.72);
@@ -1803,7 +2403,7 @@ export function createBike(opts = {}) {
   visor.scale.set(0.84, 0.42, 0.72);
   visor.position.set(0, 0.015, 0.085);
   helmet.add(visor);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.02, 0.31), M.black);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.02, 0.31), M.helmetStripe);
   stripe.position.set(0, 0.16, -0.02);
   helmet.add(stripe);
   rider.add(helmet);
@@ -1839,7 +2439,16 @@ export function createBike(opts = {}) {
   dial.castShadow = false;
   dial.receiveShadow = false;
 
-  return { yaw, lean, steerGroup, frontWheel, rearWheel, legL, legR, upper, helmet, arms, rider, gauge, WHEEL_R, mirrors };
+  return {
+    yaw, lean, steerGroup, frontWheel, rearWheel, legL, legR, upper, helmet, arms, rider, gauge, WHEEL_R, mirrors,
+    headSpot, headTarget, style,
+    setHelmet(id) {
+      const h = HELMET_COLORS.find((c) => c.id === id) || HELMET_COLORS[0];
+      M.helmet.color.setHex(h.hex);
+      M.helmetStripe.color.setHex(h.stripe);
+      return h.id;
+    },
+  };
 }
 
 // ---------- 월드 전체 ----------
@@ -1847,6 +2456,7 @@ export function buildWorld(scene, scoreboard) {
   const sky = buildSky(scene);
   const ground = buildGround(scene);
   const bg = buildBackground(scene, scoreboard);
+  const props = bg.props;
 
   // 연속진로전환 콘 5개
   const slalomCones = COURSES.slalom.cones.map((c, i) => {
@@ -1857,7 +2467,7 @@ export function buildWorld(scene, scoreboard) {
     return m;
   });
 
-  // 조명 (v3: PMREM 환경광 + 태양 그림자)
+  // 조명 (PMREM 환경광 + 해·달 그림자)
   const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x8f927c, 0.55);
   scene.add(hemi);
   const ambient = new THREE.AmbientLight(0xffffff, 0.06);
@@ -1866,17 +2476,81 @@ export function buildWorld(scene, scoreboard) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 95;
-  sun.shadow.camera.left = -22;
-  sun.shadow.camera.right = 22;
-  sun.shadow.camera.top = 22;
-  sun.shadow.camera.bottom = -22;
-  sun.shadow.bias = -0.00035;
-  sun.shadow.normalBias = 0.028;
-  sun.shadow.radius = 2.4;
+  sun.shadow.camera.far = 110;
+  sun.shadow.camera.left = -21;
+  sun.shadow.camera.right = 21;
+  sun.shadow.camera.top = 21;
+  sun.shadow.camera.bottom = -21;
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.024;
+  sun.shadow.radius = 1.9;
   scene.add(sun);
   scene.add(sun.target);
   const SUN_OFFSET = new THREE.Vector3(15, 30, 17);
+
+  // ---------- v4: 가로등 포인트 라이트 (야간·노을·비 올 때만 켜짐) ----------
+  const lampLights = [];
+  const lampOrder = [0, 8, 9, 10, 2, 4, 7, 6];
+  for (const idx of lampOrder) {
+    const sp = bg.lampLightSpots[idx];
+    if (!sp) continue;
+    const pl = new THREE.PointLight(0xffe2b0, 0, 44, 1.7);
+    pl.position.set(sp.x, 4.9, sp.z);
+    pl.visible = false;
+    scene.add(pl);
+    lampLights.push(pl);
+  }
+  let lampBudget = lampLights.length;
+  let lampLevel = 0;    // 0..1 — 날씨 프리셋의 lamps.lights
+
+  // ---------- v4: 비 파티클 (LineSegments 한 드로우콜, 빗줄기) ----------
+  const RAIN_MAX = 1200;
+  let rainBudget = 800;
+  let rainOn = false;
+  const rainPos = new Float32Array(RAIN_MAX * 6);
+  const rainDrop = new Float32Array(RAIN_MAX * 4); // x, y, z, speed
+  const rnd = (() => { let s = 424242; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
+  for (let i = 0; i < RAIN_MAX; i++) {
+    rainDrop[i * 4] = (rnd() - 0.5) * 48;
+    rainDrop[i * 4 + 1] = rnd() * 22;
+    rainDrop[i * 4 + 2] = (rnd() - 0.5) * 48;
+    rainDrop[i * 4 + 3] = 17 + rnd() * 7;
+  }
+  const rainGeo = new THREE.BufferGeometry();
+  const rainAttr = new THREE.BufferAttribute(rainPos, 3);
+  rainAttr.setUsage(THREE.DynamicDrawUsage);
+  rainGeo.setAttribute('position', rainAttr);
+  rainGeo.setDrawRange(0, 0);
+  const rainMat = new THREE.LineBasicMaterial({ color: 0xb9d3ee, transparent: true, opacity: 0.42, depthWrite: false, fog: false, toneMapped: false });
+  const rainMesh = new THREE.LineSegments(rainGeo, rainMat);
+  rainMesh.frustumCulled = false;
+  rainMesh.visible = false;
+  rainMesh.renderOrder = 3;
+  scene.add(rainMesh);
+  let rainCX = 0, rainCZ = 0;
+  function updateRain(dt, bx, bd) {
+    if (!rainOn) return;
+    const n = Math.min(RAIN_MAX, rainBudget);
+    const cx = bx, cz = -bd;
+    for (let i = 0; i < n; i++) {
+      let x = rainDrop[i * 4], y = rainDrop[i * 4 + 1], z = rainDrop[i * 4 + 2];
+      const sp = rainDrop[i * 4 + 3];
+      y -= sp * dt;
+      x += 2.4 * dt;   // 살짝 부는 바람
+      if (y < 0 || Math.abs(x - cx) > 30 || Math.abs(z - cz) > 30) {
+        x = cx + (rnd() - 0.5) * 44;
+        z = cz + (rnd() - 0.5) * 44;
+        y = 10 + rnd() * 12;
+      }
+      rainDrop[i * 4] = x; rainDrop[i * 4 + 1] = y; rainDrop[i * 4 + 2] = z;
+      const o = i * 6;
+      // 빗줄기: 아래점 → 위점(진행 반대 방향으로 0.55m)
+      rainPos[o] = x; rainPos[o + 1] = y; rainPos[o + 2] = z;
+      rainPos[o + 3] = x - 0.08; rainPos[o + 4] = y + 0.55; rainPos[o + 5] = z - 0.02;
+    }
+    rainAttr.needsUpdate = true;
+    rainGeo.setDrawRange(0, n * 2);
+  }
 
   // ---------- 바이크 밑 접지 그림자 (부드러운 블롭) ----------
   const blobCanvas = document.createElement('canvas');
@@ -1901,10 +2575,168 @@ export function buildWorld(scene, scoreboard) {
   contactShadow.renderOrder = 1;
   scene.add(contactShadow);
 
+  // ---------- v4: 날씨 적용 ----------
+  function applyLampLights() {
+    for (let i = 0; i < lampLights.length; i++) {
+      const pl = lampLights[i];
+      const on = lampLevel > 0 && i < lampBudget;
+      pl.visible = on;
+      pl.intensity = on ? lampLevel * 260 : 0;
+    }
+  }
+  function setWeather(id) {
+    const p = getWeatherPreset(id);
+    const u = sky.material.uniforms;
+    u.top.value.setHex(p.sky.top);
+    u.mid.value.setHex(p.sky.mid);
+    u.bottom.value.setHex(p.sky.bottom);
+    u.sunColor.value.setHex(p.sky.sunColor);
+    u.sunDir.value.set(p.sun.offset[0], p.sun.offset[1], p.sun.offset[2]).normalize();
+    u.cloudTh.value = p.sky.cloudTh;
+    u.cloudMix.value = p.sky.cloudMix;
+    u.cloudLight.value.set(p.sky.cloudLight[0], p.sky.cloudLight[1], p.sky.cloudLight[2]);
+    u.cloudShade.value.set(p.sky.cloudShade[0], p.sky.cloudShade[1], p.sky.cloudShade[2]);
+    u.stars.value = p.sky.stars;
+    u.sunSize.value = p.sky.sunSize;
+    u.horizonGlow.value = p.sky.horizonGlow;
+
+    if (scene.fog) {
+      scene.fog.color.setHex(p.fog.color);
+      scene.fog.near = p.fog.near;
+      scene.fog.far = p.fog.far;
+    }
+    hemi.color.setHex(p.hemi.sky);
+    hemi.groundColor.setHex(p.hemi.ground);
+    hemi.intensity = p.hemi.intensity;
+    ambient.color.setHex(p.ambient.color);
+    ambient.intensity = p.ambient.intensity;
+    sun.color.setHex(p.sun.color);
+    sun.intensity = p.sun.intensity;
+    SUN_OFFSET.set(p.sun.offset[0], p.sun.offset[1], p.sun.offset[2]);
+    // 그림자 카메라 거리 (낮은 해도 그림자가 길게)
+    sun.shadow.camera.far = 120;
+
+    bg.lampHeadMat.emissiveIntensity = p.lamps.emissive;
+    bg.lampHeadMat.emissive.setHex(p.lamps.emissive > 1.5 ? 0xfff6dc : 0xfff3d0);
+    bg.lampGlowMat.opacity = p.lamps.sprite;
+    lampLevel = p.lamps.lights;
+    applyLampLights();
+
+    for (const m of bg.apartmentMats) m.emissiveIntensity = p.apartments.emissive;
+
+    ground.grassMat.color.setHex(p.grass);
+    ground.asphaltMat.color.setHex(p.asphalt);
+    const wet = !!p.wet;
+    ground.asphaltMat.roughness = wet ? 0.38 : 1.0;
+    ground.asphaltMat.metalness = 0.0;
+    ground.asphaltMat.envMapIntensity = wet ? 1.45 : 0.55;
+    ground.asphaltMat.bumpScale = wet ? 0.75 : 1.4;
+    ground.yellowMat.roughness = wet ? 0.34 : 1.0;
+    ground.yellowMat.envMapIntensity = wet ? 1.25 : 0.5;
+    ground.puddles.visible = wet;
+    rainOn = !!p.rain;
+    rainMesh.visible = rainOn;
+    contactShadow.material.opacity = p.contactOpacity;
+    return p;
+  }
+
+  function setLampBudget(n) { lampBudget = Math.max(0, n | 0); applyLampLights(); }
+  function setRainBudget(n) { rainBudget = Math.max(0, Math.min(RAIN_MAX, n | 0)); }
+  function setShadowQuality(size) {
+    sun.shadow.mapSize.set(size, size);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+
   return {
-    sky, ground, slalomCones, sun, SUN_OFFSET, hemi, contactShadow,
-    examiners: bg.props.examiners,
-    update(dt, info) { bg.props.update(dt, info); },
-    react(kind) { bg.props.react(kind); },
+    sky, ground, slalomCones, sun, SUN_OFFSET, hemi, ambient, contactShadow, props, lampLights,
+    setWeather, setLampBudget, setRainBudget, setShadowQuality,
+    update(dt, info) {
+      props.update(dt, info);
+      updateRain(dt, info.bx || 0, info.bd || 0);
+    },
+    react(kind) { props.react(kind); },
   };
+}
+
+// ---------- v4: 고스트 바이크 (반투명 시안/골드 실루엣) — 내 최고 기록과 나란히 주행 ----------
+export function createGhostBike(colorHex = 0x35e0ff) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false });
+  const matSoft = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false });
+  const yaw = new THREE.Group();
+  g.add(yaw);
+  const lean = new THREE.Group();
+  yaw.add(lean);
+  // 바퀴 2개
+  for (const z of [0.71, -0.72]) {
+    const w = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.06, 8, 24), mat);
+    w.rotation.y = Math.PI / 2;
+    w.position.set(0, 0.305, z);
+    lean.add(w);
+  }
+  // 프레임/포크
+  const addRod = (ax, ay, az, bx, by, bz, r, m = mat) => {
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.hypot(dx, dy, dz);
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), m);
+    c.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize());
+    lean.add(c);
+  };
+  addRod(0, 0.305, 0.71, 0, 0.95, 0.5, 0.03);
+  addRod(0, 0.5, 0.2, 0, 0.42, -0.72, 0.035);
+  addRod(0, 0.9, 0.45, 0, 0.8, -0.35, 0.04);
+  // 탱크 + 시트 + 꼬리
+  const tank = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), matSoft);
+  tank.scale.set(0.95, 0.72, 1.55);
+  tank.position.set(0, 0.9, 0.1);
+  lean.add(tank);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.62), matSoft);
+  seat.position.set(0, 0.78, -0.45);
+  lean.add(seat);
+  // 핸들
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 6), mat);
+  bar.rotation.z = Math.PI / 2;
+  bar.position.set(0, 1.13, 0.44);
+  lean.add(bar);
+  // 응시자 실루엣 (상체 + 헬멧)
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.34, 4, 8), matSoft);
+  torso.position.set(0, 1.28, -0.32);
+  lean.add(torso);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), mat);
+  helmet.position.set(0, 1.55, -0.3);
+  lean.add(helmet);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
+  g.visible = false;
+  g.userData.lean = lean;
+  return g;
+}
+
+// ---------- v4: 감점 핀 마커 (반투명 빨간 기둥 + −10 스프라이트) ----------
+export function createPenaltyPin(x, d, index) {
+  const g = new THREE.Group();
+  const red = 0xff3b30;
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.24, 0.40, 28),
+    new THREE.MeshBasicMaterial({ color: red, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  ring.renderOrder = 6;
+  g.add(ring);
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.035, 0.06, 2.4, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color: red, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+  );
+  beam.position.y = 1.22;
+  beam.renderOrder = 5;
+  g.add(beam);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makePinSpriteTexture(), transparent: true, depthWrite: false, toneMapped: false }));
+  sprite.scale.set(0.72, 0.72, 1);
+  sprite.position.y = 2.05;
+  sprite.renderOrder = 7;
+  g.add(sprite);
+  g.position.set(x, 0, -d);
+  g.userData.index = index;
+  return g;
 }
