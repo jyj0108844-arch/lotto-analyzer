@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=25';
-import { Game } from './game.js?v=25';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=25';
-import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=25';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=25';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=25';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=25';
+import { SoundEngine } from './audio.js?v=26';
+import { Game } from './game.js?v=26';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=26';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=26';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=26';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=26';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=26';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -19,6 +19,9 @@ const GHOST_KEY = 'bzm-2jong-ghost-v1';
 const GHOST_ON_KEY = 'bzm-2jong-ghost-on-v1';
 const QUALITY_KEY = 'bzm-2jong-quality-v1';
 const MISSIONS_KEY = 'bzm-2jong-missions-v1';
+// v4.3: 난이도 (기본 노멀 · 하드(실전))
+const DIFF_KEY = 'bzm-2jong-difficulty-v1';
+const isHardResult = (r) => !!r && r.difficulty === 'hard';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function loadJSON(key, fallback) {
@@ -69,6 +72,7 @@ let bikeStyle = (() => { const v = loadJSON(BIKE_KEY, 'cruiser'); return BIKE_ST
 let helmetColor = (() => { const v = loadJSON(HELMET_KEY, 'white'); return HELMET_COLORS.some((h) => h.id === v) ? v : 'white'; })();
 let ghostOn = (() => { const v = loadJSON(GHOST_ON_KEY, true); return v !== false; })();
 let qualityMode = (() => { const v = loadJSON(QUALITY_KEY, 'auto'); return (v === 'auto' || v === 'high' || v === 'light') ? v : 'auto'; })();
+let difficulty = (() => { const v = loadJSON(DIFF_KEY, 'normal'); return v === 'hard' ? 'hard' : 'normal'; })();
 let ghosts = loadJSON(GHOST_KEY, {});
 let runWeather = currentWeather;
 let runGhostUsed = false;
@@ -221,13 +225,51 @@ function applyQuality(q, save = true) {
   return qid;
 }
 
+// ======================================================================
+//  v4.3: 난이도 — 노멀 / 하드(실전)
+// ======================================================================
+function updateHudDifficulty() {
+  const el = $('hud-diff');
+  if (!el) return;
+  const hard = difficulty === 'hard';
+  el.textContent = hard ? 'HARD' : 'NORMAL';
+  el.classList.toggle('hard', hard);
+  el.classList.toggle('normal', !hard);
+  el.setAttribute('aria-label', hard ? '난이도 하드(실전)' : '난이도 노멀');
+}
+
+function applyDifficulty(id, save = true) {
+  difficulty = id === 'hard' ? 'hard' : 'normal';
+  game.setDifficulty(difficulty);
+  document.body.dataset.difficulty = difficulty;
+  document.querySelectorAll('[data-diff]').forEach((b) => {
+    const on = b.dataset.diff === difficulty;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const desc = $('diff-desc');
+  if (desc) {
+    desc.textContent = difficulty === 'hard'
+      ? '🔥 하늘색 주행선 OFF · 무거운 차체 · 저속 균형·측풍 · 엄격 판정(감점 유예 1.2초)'
+      : '🟢 하늘색 주행선으로 편하게 — 실제 시험장 규칙 그대로';
+  }
+  if (save) persistPref(DIFF_KEY, difficulty);
+  updateHudDifficulty();
+  updateGuideLabel();
+  return difficulty;
+}
+
+document.querySelectorAll('[data-diff]').forEach((b) => {
+  b.addEventListener('click', () => { audio.unlock(); audio.uiClick(); applyDifficulty(b.dataset.diff, true); });
+});
+
 function updateGhostUI() {
   const b = $('btn-ghost');
   if (!b) return;
   b.classList.toggle('active', ghostOn);
   const lbl = b.querySelector('.ghost-lbl');
   if (lbl) lbl.textContent = ghostOn ? '고스트 ON' : '고스트 OFF';
-  const anyGhost = ORDER.some((m) => ghosts[m]) || !!ghosts.full;
+  const anyGhost = ORDER.some((m) => ghosts[m] || ghosts[m + ':hard']) || !!ghosts.full;
   b.classList.toggle('no-record', !anyGhost);
 }
 
@@ -239,7 +281,9 @@ function toggleGhost() {
 }
 
 function applyGhostForMode(mode) {
-  const g = ghosts[mode] || null;
+  // v4.3: 난이도별 고스트 (노멀: mode, 하드: mode:hard)
+  const key = difficulty === 'hard' ? mode + ':hard' : mode;
+  const g = ghosts[key] || null;
   game.setGhost(g);
   game.setGhostEnabled(ghostOn);
   runGhostUsed = !!(g && ghostOn);
@@ -413,10 +457,11 @@ function saveGhostIfBetter(result) {
   if (result.dq) return;
   const tr = result.trace;
   if (!tr || !tr.t || tr.t.length < 2) return;
-  const prev = ghosts[result.mode];
+  const gkey = isHardResult(result) ? result.mode + ':hard' : result.mode;
+  const prev = ghosts[gkey];
   const better = !prev || result.score > (prev.score || -1) || (result.score === (prev.score || -1) && result.time < (prev.time || 1e9));
   if (!better) return;
-  ghosts[result.mode] = {
+  ghosts[gkey] = {
     score: result.score,
     time: +Number(result.time).toFixed(2),
     t: tr.t,
@@ -445,6 +490,7 @@ function beginRun(m) {
   runWeather = currentWeather;
   applyGhostForMode(m);
   ghostNewBest = false;
+  updateHudDifficulty();
   updateCamLabel();
   updateGuideLabel();
   applySteerMode(steerMode, false);
@@ -621,8 +667,11 @@ function fmtTime(t) {
 
 function onFinish(result) {
   hideToast();
+  const hardRes = isHardResult(result);
   // 기록 저장 (같은 점수면 더 빠른 시간을 남김 · 실격은 기록으로 치지 않음)
-  const prev = records[result.mode] || { score: -1, time: 0, pass: false, plays: 0 };
+  // v4.3: 노멀은 기존 키 그대로, 하드는 mode:hard 로 따로 저장(기존 기록 유지·하위호환)
+  const recKey = hardRes ? result.mode + ':hard' : result.mode;
+  const prev = records[recKey] || { score: -1, time: 0, pass: false, plays: 0 };
   const isNewBest = !result.dq && result.score > (prev.score ?? -1);
   const rec = { score: prev.score ?? -1, time: prev.time || 0, pass: !!prev.pass, plays: (prev.plays || 0) + 1 };
   if (!result.dq) {
@@ -630,7 +679,7 @@ function onFinish(result) {
     else if (result.score === rec.score && result.time < (rec.time || 1e9)) { rec.time = result.time; }
     if (result.pass) rec.pass = true;
   }
-  records[result.mode] = rec;
+  records[recKey] = rec;
   saveJSON(REC_KEY, records);
 
   // v4: 고스트 최고 기록 저장 + 일일 미션/연속 합격 갱신
@@ -642,6 +691,12 @@ function onFinish(result) {
   const modeLabel = result.mode === 'full' ? '전체 시험 (4코스 연속)' : `${COURSES[result.mode].name} 집중 연습`;
 
   $('res-mode').textContent = modeLabel;
+  // v4.3: 결과 화면 난이도 배지
+  const rd = $('res-diff');
+  if (rd) {
+    rd.textContent = hardRes ? '🔥 HARD · 하드(실전)' : '노멀';
+    rd.className = 'res-diff ' + (hardRes ? 'hard' : 'normal');
+  }
   const stamp = $('res-stamp');
   if (result.dq) {
     stamp.textContent = '실격';
@@ -655,9 +710,21 @@ function onFinish(result) {
   }
   $('res-score').textContent = result.dq ? '실격' : String(result.score);
   $('res-score').className = 'res-score ' + (result.pass ? 'pass' : 'fail');
-  $('res-sub').textContent = result.dq
-    ? `사유: ${result.dq}`
-    : (result.pass ? '90점 이상 — 합격입니다!' : `합격 기준 90점 · ${90 - result.score}점 부족`);
+  const subEl = $('res-sub');
+  // v4.3: 하드(실전) 합격 강조 문구
+  if (result.dq) {
+    subEl.textContent = `사유: ${result.dq}`;
+    subEl.className = 'res-sub';
+  } else if (hardRes && result.pass) {
+    subEl.textContent = '🔥 하드(실전) 합격!';
+    subEl.className = 'res-sub hard-pass';
+  } else if (result.pass) {
+    subEl.textContent = '90점 이상 — 합격입니다!';
+    subEl.className = 'res-sub';
+  } else {
+    subEl.textContent = `합격 기준 90점 · ${90 - result.score}점 부족`;
+    subEl.className = 'res-sub';
+  }
   $('res-time').textContent = fmtTime(result.time);
   $('res-best').textContent = `${rec.score}점`;
 
@@ -743,7 +810,8 @@ function onFinish(result) {
 
 function buildShare(result, penaltyDesc) {
   const url = 'https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/';
-  const title = result.mode === 'full' ? '바즐모 2종소형 기능시험' : `바즐모 2종소형 ${COURSES[result.mode].name}`;
+  const diffTag = isHardResult(result) ? '[하드(실전)] ' : '';
+  const title = `${diffTag}${result.mode === 'full' ? '바즐모 2종소형 기능시험' : `바즐모 2종소형 ${COURSES[result.mode].name}`}`;
   if (result.dq) {
     return `${title} — 실격 (${result.dq})\n다시 도전: ${url}`;
   }
@@ -822,8 +890,9 @@ function setResLbState(text, cls) {
 
 function regMsg(entry, rank, already) {
   const tabName = entry.course === 'full' ? '전체 시험' : COURSES[entry.course].name;
+  const hardTag = entry.difficulty === 'hard' ? ' [하드]' : '';
   let where;
-  if (rank > 0 && rank <= LB_MAX) where = `명예의 전당 ${tabName} ${rank}위!`;
+  if (rank > 0 && rank <= LB_MAX) where = `명예의 전당 ${tabName}${hardTag} ${rank}위!`;
   else if (rank > LB_MAX) where = `전체 ${rank}위 (상위 100위 밖)`;
   else where = '등록 완료';
   return already ? `이미 등록된 기록이에요 · ${where}` : `등록 완료 · ${where}`;
@@ -838,6 +907,7 @@ function registerResult(nickRaw) {
   const r = lb.submit({
     nick,
     course: lastResult.mode,
+    difficulty: normDiff(lastResult.difficulty),
     score: lastResult.score,
     time: lastResult.time,
     steer: steerMode,
@@ -932,13 +1002,23 @@ function renderBoard() {
       if (lastEntryId && e.id === lastEntryId) row.classList.add('latest');
       row.setAttribute('role', 'listitem');
       const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : String(i + 1);
-      const cells = [['c-rank', medal], ['c-nick', e.nick], ['c-score', e.score + '점'], ['c-time', fmtTime(e.time)], ['c-date', fmtDate(e.ts)]];
-      for (const [cls, txt] of cells) {
+      for (const [cls, txt] of [['c-rank', medal], ['c-score', e.score + '점'], ['c-time', fmtTime(e.time)], ['c-date', fmtDate(e.ts)]]) {
         const sp = document.createElement('span');
         sp.className = cls;
         sp.textContent = txt;
         row.appendChild(sp);
       }
+      // v4.3: 난이도 배지 — 닉네임 앞에 [하드] 빨간 배지 (노멀은 회색 [노멀])
+      const nickSp = document.createElement('span');
+      nickSp.className = 'c-nick';
+      const dtag = document.createElement('span');
+      dtag.className = 'diff-tag ' + normDiff(e.difficulty);
+      dtag.textContent = normDiff(e.difficulty) === 'hard' ? '하드' : '노멀';
+      nickSp.appendChild(dtag);
+      nickSp.appendChild(document.createTextNode(e.nick));
+      // 그리드 순서: rank → nick → score → time → date
+      const scoreSp = row.querySelector('.c-score');
+      row.insertBefore(nickSp, scoreSp);
       listEl.appendChild(row);
     }
   }
@@ -958,7 +1038,7 @@ function renderBoard() {
       b2.textContent = rankTxt;
       myEl.appendChild(document.createTextNode('내 최고 기록: '));
       myEl.appendChild(b1);
-      myEl.appendChild(document.createTextNode(` · ${best.score}점 · ${fmtTime(best.time)} — `));
+      myEl.appendChild(document.createTextNode(` · ${best.score}점${best.difficulty === 'hard' ? ' [하드]' : ''} · ${fmtTime(best.time)} — `));
       myEl.appendChild(document.createTextNode(`${COURSE_TAB_NAME[boardTab]} `));
       myEl.appendChild(b2);
     } else {
@@ -1114,11 +1194,17 @@ function updateCamLabel() {
 function updateGuideLabel() {
   const b = $('btn-guide');
   if (!b) return;
-  b.classList.toggle('active', game.guideVisible);
-  b.querySelector('.hb-label').textContent = game.guideVisible ? '주행선 ON' : '주행선 OFF';
+  const hard = game.difficulty === 'hard';
+  b.classList.toggle('active', !hard && game.guideVisible);
+  b.classList.toggle('locked', hard);
+  b.querySelector('.hb-label').textContent = hard ? '주행선 OFF' : (game.guideVisible ? '주행선 ON' : '주행선 OFF');
+  b.title = hard ? '하드(실전) — 주행선 사용 불가' : '추천 주행선 (G)';
 }
 $('btn-cam').addEventListener('click', () => { audio.uiClick(); game.toggleCam(); game.snapCamera = true; updateCamLabel(); });
-$('btn-guide').addEventListener('click', () => { audio.uiClick(); game.toggleGuide(); updateGuideLabel(); });
+$('btn-guide').addEventListener('click', () => {
+  if (game.difficulty === 'hard') { audio.uiClick(); updateGuideLabel(); return; }
+  audio.uiClick(); game.toggleGuide(); updateGuideLabel();
+});
 
 // ---------- v3.1: 전체화면 토글 ----------
 function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
@@ -1330,12 +1416,13 @@ applyWeather(currentWeather, false);
 applyBikeStyle(bikeStyle, false);
 applyHelmet(helmetColor, false);
 applyQuality(qualityMode, false);
+applyDifficulty(difficulty, false);
 game.setGhostEnabled(ghostOn);
 updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=25 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=26 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
@@ -1360,6 +1447,9 @@ window.__bzm2jong = {
   setBike(id) { applyBikeStyle(id, true); return bikeStyle; },
   setHelmet(id) { return applyHelmet(id, true); },
   setQuality(q) { return applyQuality(q, true); },
+  // v4.3 QA 훅 — 난이도
+  setDifficulty(d) { return applyDifficulty(d, true); },
+  get difficulty() { return difficulty; },
   setGhostOn(on) { ghostOn = !!on; persistPref(GHOST_ON_KEY, ghostOn); game.setGhostEnabled(ghostOn); updateGhostUI(); return ghostOn; },
   toggleGhost,
   get ghosts() { return ghosts; },
@@ -1381,6 +1471,13 @@ window.__bzm2jong = {
       traceLen: g.run && g.run.trace ? g.run.trace.t.length : 0,
       fullscreen: isFullscreen(),
       exitOpen: screen === 'exit',
+      difficulty,
+      gameDifficulty: g.difficulty,
+      wind: g.run ? +((g.run.wind || 0).toFixed(4)) : 0,
+      guideVisible: g.guideVisible,
+      guideMeshVisible: !!(g.world && g.world.ground && g.world.ground.guide && g.world.ground.guide.visible),
+      penaltyCd: g.penaltyCd !== undefined ? +Number(g.penaltyCd).toFixed(2) : null,
+      stopT: g.bike && g.bike.stopT !== undefined ? +Number(g.bike.stopT).toFixed(2) : null,
       errors: window.__errors.slice(),
     };
   },

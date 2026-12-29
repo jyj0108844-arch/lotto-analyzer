@@ -1,9 +1,9 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE } from './course.js?v=25';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=25';
-import { makeScoreboardDisplay } from './textures.js?v=25';
-import { getWeatherPreset } from './weather.js?v=25';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD } from './course.js?v=26';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=26';
+import { makeScoreboardDisplay } from './textures.js?v=26';
+import { getWeatherPreset } from './weather.js?v=26';
 
 // v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
 //   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)
@@ -34,6 +34,30 @@ const FIXED_DT = 1 / 120;
 const STEER_BTN_MIN = 0.50, STEER_BTN_MAX = 3.20, STEER_BTN_EXP = 1.30;     // ◀▶ 버튼: 풀락까지 약 0.78초
 const STEER_SLIDE_MIN = 0.90, STEER_SLIDE_MAX = 3.40, STEER_SLIDE_EXP = 1.15; // 슬라이드: 풀락까지 약 0.50초
 const STEER_RETURN_MIN = 0.75, STEER_RETURN_MAX = 3.00, STEER_RETURN_EXP = 1.10; // 손을 떼면 부드럽게 셀프 센터링(약 0.55초)
+
+// ---- v4.3 하드(실전) 모드 물리 ----
+//   · 무게감·관성: 실제 180kg대 크루저/아퀼라 300 느낌 — 핸들 반응·복귀를 느리게, 가속·감속을 둔중하게
+//   · 저속 균형: 1.5~11 km/h에서 급조향·반클러치 없이 저속 주행 시 롤/균형이 흔들리고,
+//     0.5초 이상 멈춰 서면 발 착지(-10점)
+//   · 약한 측풍: 굴절·좁은길·연속진로전환에서 아주 약한 랜덤 가로 바람
+//   · 판정: PENALTY_GRACE_HARD(1.2s), 검지선 여유는 실제 타이어 반폭 그대로(노멀과 동일한 정직한 판정)
+const HARD = {
+  steerScale: 0.58,        // 조향 각속도 배율 (풀락 약 1.35초)
+  returnScale: 0.60,       // 셀프 센터링 배율
+  accelScale: 0.62,        // 가속 둔중
+  decelScale: 0.55,        // 감속·엔진브레이크 둔중 (미리 브레이크)
+  lowV0: 0.42,             // 1.5 km/h — 이 아래로 내려가면 정지 균형
+  lowV1: 3.06,             // 11 km/h — 저속 균형 흔들림 구간 상한
+  stopLimit: 0.5,          // 0.5초 이상 정지 → 발 착지
+  steepSteer: 0.60,        // rad — 이보다 급하게 꺾으면 저속에서 균형이 흔들린다
+  steerWobble: 1.35,       // 급조향 시 tilt 증가율(/s) → 풀락이면 약 0.9초 만에 한계
+  noClutchWobble: 0.40,    // 반클러치 없이 저속이면 tilt 증가율(/s)
+  tiltRecover: 1.5,        // 안정 구간에서 tilt 회복(/s)
+  rollAmp: 0.090,          // 저속 미세 롤(시각) 진폭
+  windAmp: 0.045,          // 측풍 가로 속도(m/s) — 아주 약한 체감 수준
+  clutchJitter: 0.045,     // 저속 반클러치 속도 잔떨림(m/s)
+};
+const WIND_ZONES = ['guljeol', 'jopbeun', 'slalom'];
 
 // ---- v2 1인칭(운전자 눈) 카메라 / v3.1: 핸들·계기판 바로 앞 시점 + 앞 펜더·타이어 엿보기 ----
 const CAM_ORDER = ['chase', 'fpv', 'top'];
@@ -105,6 +129,8 @@ export class Game {
 
     // v4(전융제 님 지시): 처음 시작 시 기본 카메라 시점은 언제나 1인칭(fpv)!
     this.camMode = 'fpv';
+    // v4.3: 난이도 (normal | hard) — 기본 노멀
+    this.difficulty = 'normal';
     this.guideVisible = true;
     this.world.ground.guide.visible = true;
 
@@ -145,7 +171,7 @@ export class Game {
   }
 
   makeBikeState(x, d, phi) {
-    return { x, d, phi, v: 0, steer: 0, tilt: 0, wobblePhase: 0, lean: 0, y: 0 };
+    return { x, d, phi, v: 0, steer: 0, tilt: 0, wobblePhase: 0, lean: 0, y: 0, stopT: 0 };
   }
 
   // ---------- v3.1: 실시간 사이드미러 (WebGLRenderTarget + 후방 카메라) ----------
@@ -473,12 +499,22 @@ export class Game {
   }
 
   // ---------- 모드/시작 ----------
+  setDifficulty(d) {
+    this.difficulty = d === 'hard' ? 'hard' : 'normal';
+    // 하드(실전): 하늘색 주행 가이드라인 강제 OFF / 노멀: 다시 ON
+    this.setGuideVisible(this.difficulty !== 'hard');
+    return this.difficulty;
+  }
+
   setGuideVisible(v) {
-    this.guideVisible = !!v;
-    this.world.ground.guide.visible = this.guideVisible;
+    // v4.3: 하드(실전)에서는 주행선을 켤 수 없다 (실제 시험장처럼 노란 검지선·정지선·콘만 보고 주행)
+    const on = this.difficulty === 'hard' ? false : !!v;
+    this.guideVisible = on;
+    this.world.ground.guide.visible = on;
   }
 
   toggleGuide() {
+    if (this.difficulty === 'hard') { this.setGuideVisible(false); return false; }
     this.setGuideVisible(!this.guideVisible);
     return this.guideVisible;
   }
@@ -549,6 +585,7 @@ export class Game {
     this.finishD = this.mode === 'full' ? COURSES.slalom.finishD : COURSES[this.mode].finishD;
     this.run = {
       mode: this.mode,
+      difficulty: this.difficulty,
       score: 100,
       penalties: [],
       t: 0,
@@ -556,9 +593,13 @@ export class Game {
       finished: false,
       disqualified: null,
       weather: this.weather,
+      windPhase: Math.random() * Math.PI * 2,
+      wind: 0,
       trace: { t: [0], x: [st.x], d: [st.d], phi: [st.phi], steer: [0] },
       traceAcc: 0,
     };
+    this.bike.stopT = 0;
+    if (this.difficulty === 'hard') this.setGuideVisible(false);
     this.courseState = { contactCd: 0, onLine: false, courseId: null };
     this.penaltyCd = 0;
     this.resetCones();
@@ -617,8 +658,9 @@ export class Game {
     const r = this.run;
     if (!r || r.finished) return;
     // v4.1: 한 번의 실수가 이중 감점으로 번지지 않게 — 직전 감점과 2.5초 안에 겹치면 점수를 또 깎지 않는다
+    // v4.3: 하드(실전)는 유예를 1.2초로 단축해 더 엄격하게 판정한다
     if (this.penaltyCd > 0) return;
-    this.penaltyCd = PENALTY_GRACE;
+    this.penaltyCd = this.difficulty === 'hard' ? PENALTY_GRACE_HARD : PENALTY_GRACE;
     r.score = Math.max(0, r.score - 10);
     const b = this.bike;
     const idx = r.penalties.length;
@@ -661,7 +703,7 @@ export class Game {
     this.audio.stopEngine();
     this.audio.finish(pass);
     if (this.callbacks.onFinish) {
-      this.callbacks.onFinish({ mode: r.mode, score: r.score, pass, dq: null, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
+      this.callbacks.onFinish({ mode: r.mode, difficulty: r.difficulty, score: r.score, pass, dq: null, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
     }
   }
 
@@ -676,7 +718,7 @@ export class Game {
     this.audio.stopEngine();
     this.audio.disqualify();
     if (this.callbacks.onFinish) {
-      this.callbacks.onFinish({ mode: r.mode, score: r.score, pass: false, dq: reason, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
+      this.callbacks.onFinish({ mode: r.mode, difficulty: r.difficulty, score: r.score, pass: false, dq: reason, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
     }
   }
 
@@ -685,6 +727,7 @@ export class Game {
     const b = this.bike;
     const inp = this.inputEnabled ? this.input : { left: false, right: false, go: false, clutch: false };
     const vPrev = b.v;
+    const hard = this.difficulty === 'hard';
 
     // 조향 (v2: 점진적 ease-in 곡선 + 부드러운 셀프 센터링)
     const speedK = clamp(b.v / SPEED_FAST, 0, 1);
@@ -708,6 +751,8 @@ export class Game {
       if (centering) rate = STEER_RETURN_MIN + (STEER_RETURN_MAX - STEER_RETURN_MIN) * Math.pow(prog, STEER_RETURN_EXP);
       else if (slideMode) rate = STEER_SLIDE_MIN + (STEER_SLIDE_MAX - STEER_SLIDE_MIN) * Math.pow(prog, STEER_SLIDE_EXP);
       else rate = STEER_BTN_MIN + (STEER_BTN_MAX - STEER_BTN_MIN) * Math.pow(prog, STEER_BTN_EXP);
+      // v4.3 하드: 무거운 차체 — 핸들 반응·복귀가 느리다 (급격한 방향 전환 어려움)
+      if (hard) rate *= centering ? HARD.returnScale : HARD.steerScale;
       b.steer += Math.sign(dSteer) * Math.min(Math.abs(dSteer), rate * dt);
     }
 
@@ -715,7 +760,14 @@ export class Game {
     let target = 0;
     if (inp.clutch) target = inp.go ? SPEED_MID : SPEED_CRAWL;
     else if (inp.go) target = SPEED_FAST;
-    if (b.v < target) {
+    // v4.3 하드: 무거운 관성 + 저속 반클러치 속도 미세 잔떨림
+    if (hard) {
+      if (inp.clutch && b.v < 1.5) target += Math.sin(this.run.t * 4.7 + this.run.windPhase) * HARD.clutchJitter;
+      const acc = (inp.clutch ? 1.25 : 2.1) * HARD.accelScale;
+      const dec = (inp.clutch ? 1.5 : (inp.go ? 1.2 : 1.75)) * HARD.decelScale;
+      if (b.v < target) b.v = Math.min(target, b.v + acc * dt);
+      else if (b.v > target) b.v = Math.max(target, b.v - dec * dt);
+    } else if (b.v < target) {
       const acc = inp.clutch ? 1.25 : 2.1;
       b.v = Math.min(target, b.v + acc * dt);
     } else if (b.v > target) {
@@ -729,6 +781,19 @@ export class Game {
     b.x += -b.v * Math.sin(b.phi) * dt;
     b.d += b.v * Math.cos(b.phi) * dt;
 
+    // v4.3 하드: 약한 측풍 — 굴절·좁은길·연속진로전환에서만, 아주 약한 가로 흔들림
+    if (hard && this.run) {
+      const zc = this.activeCourseAt(b.d);
+      if (this.run.moved && WIND_ZONES.includes(zc)) {
+        const r = this.run;
+        const gust = 0.55 + 0.45 * Math.sin(r.t * 0.55 + r.windPhase * 1.7);
+        r.wind = (Math.sin(r.t * 0.85 + r.windPhase) * 0.65 + Math.sin(r.t * 1.9 + r.windPhase * 2.3) * 0.35) * gust * HARD.windAmp;
+        b.x += r.wind * dt;
+      } else {
+        this.run.wind = 0;
+      }
+    }
+
     // 균형(저속 흔들림)
     if (b.v > 1.05 && !this.footArmed) this.footArmed = true;   // 다시 달릴 만큼 속도가 나면 다음 정지에 다시 발 착지 감점
     if (b.v > 0.35) {
@@ -738,7 +803,42 @@ export class Game {
     }
     if (this.run.moved) {
       b.wobblePhase += dt * (7.0 + b.tilt * 5.0);
-      if (this.footTimer > 0) {
+      if (hard) {
+        // ---- 하드(실전) 저속 균형 ----
+        //  · 0.5초 이상 정지 → 발 착지(-10)
+        //  · 1.5~11 km/h에서 급조향(스티어 > 0.60rad) 또는 반클러치 없이 저속이면 롤이 쌓여 → 한계에서 발 착지
+        if (this.footTimer > 0) {
+          this.footTimer -= dt;
+          b.tilt = Math.max(0, b.tilt - dt * 2.5);
+          b.stopT = 0;
+        } else if (b.v < HARD.lowV0) {
+          b.stopT = (b.stopT || 0) + dt;
+          b.tilt = Math.max(0, b.tilt - dt * 1.2);
+          if (b.stopT >= HARD.stopLimit && this.footArmed) {
+            b.stopT = 0;
+            this.footDown();
+          }
+        } else {
+          b.stopT = 0;
+          if (b.v < HARD.lowV1) {
+            const steerK = clamp((Math.abs(b.steer) - HARD.steepSteer) / (MAX_STEER - HARD.steepSteer), 0, 1);
+            let grow = 0;
+            if (steerK > 0) grow += steerK * HARD.steerWobble;
+            if (!inp.clutch && b.v < 2.2) grow += HARD.noClutchWobble;
+            if (grow > 0) {
+              b.tilt += dt * grow;
+              if (b.tilt >= 1) {
+                if (this.footArmed) this.footDown();
+                else b.tilt = 1;
+              }
+            } else {
+              b.tilt = Math.max(0, b.tilt - dt * HARD.tiltRecover);
+            }
+          } else {
+            b.tilt = Math.max(0, b.tilt - dt * 2.6);
+          }
+        }
+      } else if (this.footTimer > 0) {
         this.footTimer -= dt;
         b.tilt = Math.max(0, b.tilt - dt * 2.5);
       } else {
@@ -758,9 +858,19 @@ export class Game {
     }
 
     // 기울기(시각)
-    const wobble = Math.sin(b.wobblePhase) * b.tilt;
-    const leanTarget = b.steer * Math.min(1, b.v / 2.2) * 0.58 + wobble * 0.40;
-    b.lean += (leanTarget - b.lean) * Math.min(1, dt * 9);
+    let wobble = Math.sin(b.wobblePhase) * b.tilt;
+    let windLean = 0;
+    if (hard) {
+      // 저속 미세 롤 — 1.5~11 km/h 구간에서 항상 살짝 흔들린다(급조향일수록 크게)
+      const lowK = clamp((b.v - 0.3) / 0.6, 0, 1) * clamp(1 - b.v / 3.2, 0, 1);
+      if (lowK > 0) {
+        const rollAmp = HARD.rollAmp * lowK * (0.45 + 0.55 * Math.abs(b.steer) / MAX_STEER);
+        wobble += Math.sin(b.wobblePhase * 1.73 + this.run.windPhase) * rollAmp;
+      }
+      windLean = (this.run.wind || 0) * 0.45;
+    }
+    const leanTarget = b.steer * Math.min(1, b.v / 2.2) * 0.58 + wobble * 0.40 + windLean;
+    b.lean += (leanTarget - b.lean) * Math.min(1, dt * (hard ? 6.5 : 9));
 
     // 좁은길 판 높이 (경사부 0.4m 램프 포함) — 바이크 중앙(뒷바퀴에서 0.72m 앞) 기준
     const jopPlank = COURSES.jopbeun.plank;

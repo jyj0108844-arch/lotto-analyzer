@@ -26,6 +26,9 @@ export const LINE_TOUCH_COOLDOWN = 1.8;
 //   (굴절 모퉁이에서 뒷바퀴가 선을 물고 멈춰 서는 순간 검지선 접촉 → 발 착지가 연달아 -10, -10 으로 터지던 문제)
 export const PENALTY_GRACE = 2.5;
 
+// v4.3: 하드(실전) 모드 — 엄격 판정. 감점 유예를 1.2초로 단축한다(연달아 터지는 실수를 그대로 반영).
+export const PENALTY_GRACE_HARD = 1.2;
+
 export const YARD = {
   x0: -25.5, x1: 13.5,
   d0: -12, d1: 86,

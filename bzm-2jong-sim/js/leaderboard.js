@@ -18,6 +18,7 @@ const FIREBASE = {
 };
 
 export const COURSE_IDS = ['full', 'guljeol', 'gokseon', 'jopbeun', 'slalom'];
+export const DIFF_IDS = ['normal', 'hard'];
 const MIN_TIME = { full: 5, guljeol: 2.5, gokseon: 2.5, jopbeun: 2.5, slalom: 2.5 };
 const COOLDOWN_MS = 2500;
 const MAX_LOCAL = 400;
@@ -38,6 +39,9 @@ export function sortEntries(list) {
   });
 }
 
+// v4.3: 난이도 — 예전 기록(필드 없음)은 모두 'normal'로 읽는다(하위호환).
+export function normDiff(d) { return d === 'hard' ? 'hard' : 'normal'; }
+
 function validEntry(e) {
   if (!e || typeof e !== 'object') return false;
   if (typeof e.nick !== 'string' || sanitizeNick(e.nick).length < 1) return false;
@@ -45,11 +49,12 @@ function validEntry(e) {
   if (!Number.isFinite(e.score) || e.score < 0 || e.score > 100) return false;
   if (!Number.isFinite(e.time) || e.time < MIN_TIME[e.course] || e.time > 3600) return false;
   if (!Number.isFinite(e.ts)) return false;
+  e.difficulty = normDiff(e.difficulty);
   return true;
 }
 
 function sig(e) {
-  return `${e.nick}|${e.course}|${e.score}|${Number(e.time).toFixed(1)}|${Math.round((e.ts || 0) / 1000)}`;
+  return `${e.nick}|${e.course}|${normDiff(e.difficulty)}|${e.score}|${Number(e.time).toFixed(1)}|${Math.round((e.ts || 0) / 1000)}`;
 }
 
 export class Leaderboard {
@@ -67,7 +72,7 @@ export class Leaderboard {
     try {
       const raw = localStorage.getItem(LB_STORAGE_KEY);
       const arr = raw ? JSON.parse(raw) : [];
-      this.entries = Array.isArray(arr) ? arr.filter(validEntry) : [];
+      this.entries = Array.isArray(arr) ? arr.filter(validEntry).map((e) => ({ ...e, difficulty: normDiff(e.difficulty) })) : [];
     } catch (e) { this.entries = []; }
   }
 
@@ -119,7 +124,7 @@ export class Leaderboard {
   }
 
   // 실제로 유효한 완주 기록인지(실격·이상값 차단) + 중복/쿨다운 방지
-  validate({ nick, course, score, time }) {
+  validate({ nick, course, score, time, difficulty }) {
     const cleanNick = sanitizeNick(nick);
     if (!cleanNick) return { ok: false, reason: '닉네임을 입력해 주세요' };
     if (!COURSE_IDS.includes(course)) return { ok: false, reason: '코스 정보 없음' };
@@ -127,18 +132,19 @@ export class Leaderboard {
     if (!Number.isFinite(time) || time < MIN_TIME[course]) return { ok: false, reason: '시간 정보 오류' };
     const now = Date.now();
     if (now - this.lastSubmitAt < COOLDOWN_MS) return { ok: false, reason: '잠시 후 다시 시도해 주세요' };
-    const dup = this.entries.find((e) => e.nick === cleanNick && e.course === course && e.score === score && Math.abs(e.time - time) < 0.11 && now - e.ts < 60000);
+    const dup = this.entries.find((e) => e.nick === cleanNick && e.course === course && normDiff(e.difficulty) === normDiff(difficulty) && e.score === score && Math.abs(e.time - time) < 0.11 && now - e.ts < 60000);
     if (dup) return { ok: false, reason: '이미 등록된 기록이에요', duplicate: true, entry: dup };
     return { ok: true, nick: cleanNick };
   }
 
-  submit({ nick, course, score, time, steer, cam }) {
-    const v = this.validate({ nick, course, score, time });
+  submit({ nick, course, score, time, steer, cam, difficulty }) {
+    const v = this.validate({ nick, course, score, time, difficulty });
     if (!v.ok) return { ok: false, reason: v.reason, duplicate: !!v.duplicate, entry: v.entry || null };
     const entry = {
       id: 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       nick: v.nick,
       course,
+      difficulty: normDiff(difficulty),
       score: Math.round(score),
       time: Math.round(time * 10) / 10,
       ts: Date.now(),
@@ -185,7 +191,7 @@ export class Leaderboard {
       if (data && typeof data === 'object') {
         for (const [k, v] of Object.entries(data)) {
           if (!v || typeof v !== 'object') continue;
-          const e = { id: 'fb:' + k, nick: v.nick, course: v.course, score: Number(v.score), time: Number(v.time), ts: Number(v.ts), steer: v.steer === 'slide' ? 'slide' : 'button' };
+          const e = { id: 'fb:' + k, nick: v.nick, course: v.course, difficulty: normDiff(v.difficulty), score: Number(v.score), time: Number(v.time), ts: Number(v.ts), steer: v.steer === 'slide' ? 'slide' : 'button' };
           if (validEntry(e)) arr.push(e);
         }
       }
@@ -201,7 +207,7 @@ export class Leaderboard {
 
   async _pushRemote(entry) {
     try {
-      const body = { nick: entry.nick, course: entry.course, score: entry.score, time: entry.time, ts: entry.ts, steer: entry.steer };
+      const body = { nick: entry.nick, course: entry.course, difficulty: normDiff(entry.difficulty), score: entry.score, time: entry.time, ts: entry.ts, steer: entry.steer };
       const r = await fetch(`${FIREBASE.databaseURL}/${FIREBASE.dbRoot}/entries.json?auth=${encodeURIComponent(this.token)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
