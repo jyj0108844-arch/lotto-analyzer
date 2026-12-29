@@ -17,12 +17,12 @@
 <meta property="og:url" content="https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-<link rel="manifest" href="./manifest.webmanifest?v=24">
+<link rel="manifest" href="./manifest.webmanifest?v=25">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./css/style.css?v=24">
+<link rel="stylesheet" href="./css/style.css?v=25">
 <script type="importmap">
 {
   "imports": {
@@ -64,6 +64,11 @@
         <button id="btn-pause" class="hud-btn" title="일시정지 (P)" aria-label="일시정지">
           <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
           <span class="hb-label">메뉴</span>
+        </button>
+        <!-- v4.2: 주행 중 원탭 홈(메인 메뉴) 바로가기 -->
+        <button id="btn-home" class="hud-btn home-btn" title="홈 메뉴로 나가기" aria-label="홈 메뉴로 나가기">
+          <svg viewBox="0 0 24 24"><path d="M12 3 2.4 11.3h2.9V20h5.1v-5.4h3.2V20h5.1v-8.7h2.9z"/></svg>
+          <span class="hb-label">홈</span>
         </button>
       </div>
     </div>
@@ -229,6 +234,10 @@
         <span class="keys pc-only"><kbd>A</kbd><kbd>D</kbd> 또는 <kbd>←</kbd><kbd>→</kbd> 조향 · <kbd>W</kbd>/<kbd>Space</kbd> GO · <kbd>S</kbd>/<kbd>Shift</kbd> 반클러치 · <kbd>C</kbd> 시점(3인칭→1인칭→탑뷰) · <kbd>G</kbd> 주행선</span>
         <span class="keys touch-only" id="touch-hint">왼쪽 <b>◀ ▶</b> 조향 · 오른쪽 <b>CLUTCH</b>(천천히) / <b>GO</b>(스로틀)</span>
       </div>
+      <!-- v4.2: 메인 메뉴 나가기 -->
+      <div class="start-exit-row">
+        <button id="btn-exit" class="exit-btn" type="button" aria-label="연습장 나가기"><span class="exit-ico">✕</span><span>나가기</span></button>
+      </div>
     </div>
   </section>
 
@@ -256,7 +265,7 @@
       <div class="card-actions">
         <button id="btn-resume" class="btn-primary">계속하기</button>
         <button id="btn-restart" class="btn-ghost">처음부터 다시</button>
-        <button id="btn-pause-home" class="btn-ghost">코스 선택으로</button>
+        <button id="btn-pause-home" class="btn-ghost">🏠 홈 메뉴로</button>
         <button id="btn-pause-guide" class="btn-ghost guide-pause-btn" type="button">? 사용법</button>
         <button id="btn-pause-install" class="btn-ghost install-pause-btn" type="button">📱 앱 설치</button>
         <button class="btn-ghost sound-btn" aria-label="소리 켜기/끄기"><span class="sb-label">소리 켜짐</span></button>
@@ -467,8 +476,24 @@
     </div>
   </section>
 
+  <!-- ===== v4.2: 나가기(종료) 안내 모달 ===== -->
+  <section id="screen-exit" class="screen overlay" aria-label="나가기 안내">
+    <div class="card exit-card" role="dialog" aria-modal="true" aria-labelledby="exit-title">
+      <div class="card-kicker">EXIT</div>
+      <h2 class="card-title" id="exit-title">👋 나가기</h2>
+      <div class="exit-msg">
+        <p class="exit-main">창을 닫으려면 <b>스마트폰의 뒤로가기</b> 또는 <b>앱 전환(최근 앱)</b>에서 <b>위로 밀어</b> 닫아 주세요.</p>
+        <p class="exit-sub">브라우저 보안 정책상 웹페이지에서 창을 직접 닫을 수 없을 때가 있어요.</p>
+      </div>
+      <div class="card-actions">
+        <button id="btn-exit-again" class="btn-primary" type="button">다시 연습</button>
+        <button id="btn-exit-back" class="btn-ghost" type="button">← 뒤로가기</button>
+      </div>
+    </div>
+  </section>
+
   <div id="error-box" class="error-box" hidden></div>
 </div>
-<script type="module" src="./js/main.js?v=24"></script>
+<script type="module" src="./js/main.js?v=25"></script>
 </body>
 </html>

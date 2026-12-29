@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=24';
-import { Game } from './game.js?v=24';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=24';
-import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=24';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=24';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=24';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=24';
+import { SoundEngine } from './audio.js?v=25';
+import { Game } from './game.js?v=25';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=25';
+import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=25';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=25';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=25';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=25';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -433,7 +433,8 @@ function saveGhostIfBetter(result) {
 // ---------- 플레이 ----------
 function beginRun(m) {
   mode = m;
-  requestGameFullscreen(); // v3.1: 모바일 브라우저 주소창까지 숨기기(지원 시)
+  // v4.2: 시작 시 자동 전체화면 요청 제거 — 안드로이드 Chrome 전체화면 시스템 토스트가 하단 조종 버튼을 가리기 때문.
+  // 전체화면은 우측 상단 '전체화면' 버튼(직접 클릭)이나 F 키로만 켠다.
   lastFrame = { score: -1, speed: -1, time: '', course: '@', tilt: -1, cd: -1, deg: null };
   $('hud-score-val').textContent = '100';
   $('hud-score-val').classList.remove('low');
@@ -757,10 +758,29 @@ $('btn-go-home').addEventListener('click', () => { audio.uiClick(); goHome(); })
 $('btn-try-full').addEventListener('click', () => { audio.unlock(); audio.uiClick(); beginRun('full'); });
 
 function goHome() {
-  game.goHome();
+  // v4.2: 타이머·안내방송·토스트·엔진음·전체화면 상태까지 깔끔하게 정리하고 메인 메뉴로
   hidePA();
+  hideToast();
+  clearTimeout(toastTimer);
+  clearTimeout(paNextTimer);
+  audio.stopSpeech();
+  audio.stopEngine();
+  const cdEl = $('hud-countdown');
+  if (cdEl) cdEl.classList.add('hidden');
+  for (const k of Object.keys(game.input)) game.input[k] = false;
+  sliderPointerId = null;
+  document.querySelectorAll('.pad.down, #steer-slider.down').forEach((el) => el.classList.remove('down'));
+  game.goHome();
+  exitGameFullscreen();
+  updateFullscreenLabel();
   renderBest();
   setScreen('start');
+  const startEl = $('screen-start');
+  if (startEl) startEl.scrollTop = 0;
+  // 메인 메뉴 상태 초기화 — 남아 있는 history 상태/해시 없이 깨끗한 시작 주소로
+  if (window.history && window.history.replaceState) {
+    try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
+  }
 }
 
 $('btn-share').addEventListener('click', async () => {
@@ -1037,6 +1057,47 @@ $('btn-pause').addEventListener('click', () => { if (screen === 'play') { audio.
 $('btn-resume').addEventListener('click', () => { audio.uiClick(); game.resume(); setScreen('play'); });
 $('btn-restart').addEventListener('click', () => { audio.uiClick(); beginRun(mode); });
 $('btn-pause-home').addEventListener('click', () => { audio.uiClick(); goHome(); });
+// v4.2: 주행 중 우측 상단 원탭 홈 메뉴 버튼
+if ($('btn-home')) {
+  $('btn-home').addEventListener('click', () => {
+    if (screen !== 'play' && screen !== 'pause') return;
+    audio.uiClick();
+    goHome();
+  });
+}
+
+// ---------- v4.2: 메인 메뉴 나가기(종료) ----------
+let exitModalTimer = 0;
+function openExitModal() {
+  clearTimeout(exitModalTimer);
+  setScreen('exit');
+}
+function closeExitModal() {
+  clearTimeout(exitModalTimer);
+  setScreen('start');
+  renderBest();
+}
+function tryExitApp() {
+  audio.uiClick();
+  // 1) 전체화면이면 먼저 해제
+  exitGameFullscreen();
+  updateFullscreenLabel();
+  // 2) 브라우저 창 닫기 시도 (스크립트로 연 창이 아니면 브라우저가 막는다)
+  try { window.close(); } catch (e) { /* ignore */ }
+  // 3) 정책상 창이 안 닫히면 종료 안내 모달
+  clearTimeout(exitModalTimer);
+  exitModalTimer = setTimeout(() => { if (screen === 'start') openExitModal(); }, 350);
+}
+if ($('btn-exit')) $('btn-exit').addEventListener('click', tryExitApp);
+if ($('btn-exit-again')) $('btn-exit-again').addEventListener('click', () => { audio.uiClick(); closeExitModal(); });
+if ($('btn-exit-back')) {
+  $('btn-exit-back').addEventListener('click', () => {
+    audio.uiClick();
+    if (window.history.length > 1) window.history.back();
+    else closeExitModal();
+  });
+}
+if ($('screen-exit')) $('screen-exit').addEventListener('click', (e) => { if (e.target === $('screen-exit')) closeExitModal(); });
 
 // ---------- HUD 버튼 ----------
 const CAM_NAME = { chase: '3인칭', fpv: '1인칭', top: '탑뷰' };
@@ -1218,6 +1279,7 @@ window.addEventListener('keydown', (e) => {
     else if (screen === 'pause') { game.resume(); setScreen('play'); }
     else if (screen === 'board') closeBoard();
     else if (screen === 'guide' && e.key === 'Escape') closeGuide();
+    else if (screen === 'exit' && e.key === 'Escape') closeExitModal();
   } else if (e.key === 'Enter' && screen === 'start') {
     audio.unlock();
     beginRun('full');
@@ -1273,7 +1335,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=24 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=25 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
@@ -1317,6 +1379,8 @@ window.__bzm2jong = {
       weather: g.weather, bikeStyle: g.bikeStyle, helmet: g.helmetColor, quality: g.quality, resolvedQuality: g.resolvedQuality,
       ghostActive: !!g.ghostActiveNow, ghostObjVisible: !!(g.ghostObj && g.ghostObj.visible), pins: g.pinGroup ? g.pinGroup.children.length : 0,
       traceLen: g.run && g.run.trace ? g.run.trace.t.length : 0,
+      fullscreen: isFullscreen(),
+      exitOpen: screen === 'exit',
       errors: window.__errors.slice(),
     };
   },

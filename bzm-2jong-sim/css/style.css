@@ -98,6 +98,12 @@ body[data-screen="play"] #hud { display: block; }
 .hb-label { white-space: nowrap; }
 .hud-btn.active { background: rgba(255, 138, 0, 0.95); border-color: rgba(255, 255, 255, 0.7); }
 .hud-btn:active { transform: scale(0.96); }
+/* v4.2: 주행 중 원탭 홈(메인 메뉴) 버튼 — 토글인 주황 active와 구분되는 청록색 */
+.hud-btn.home-btn {
+  background: linear-gradient(180deg, #2fb7a8, #0e7f86);
+  border-color: rgba(255, 255, 255, 0.72);
+}
+.hud-btn.home-btn:active { background: linear-gradient(180deg, #26a094, #0b6b71); }
 
 /* v4.1: 상단 배너 묶음 — 카운트다운 → 코스 안내 → 감점 토스트가 세로로 차례차례 쌓인다.
    우측 버튼 열(최대 132px)을 피한 안전 중앙 열이라 어떤 문구 길이·화면 폭에서도 서로·점수판·버튼과 겹치지 않는다. */
@@ -129,7 +135,8 @@ body[data-screen="play"] #hud { display: block; }
 #controls {
   position: absolute; left: 0; right: 0; bottom: 0;
   display: none; justify-content: space-between; align-items: flex-end;
-  padding: 0 10px calc(10px + env(safe-area-inset-bottom)) 10px;
+  /* v4.2: 제스처 바에 너무 붙지 않게 최소 18px(+안전영역) 여백 */
+  padding: 0 10px max(18px, calc(env(safe-area-inset-bottom, 0px) + 12px)) 10px;
   pointer-events: none;
 }
 body[data-screen="play"] #controls { display: flex; }
@@ -212,7 +219,8 @@ body[data-screen="start"] #screen-start { display: flex; }
 body[data-screen="pause"] #screen-pause,
 body[data-screen="result"] #screen-result,
 body[data-screen="board"] #screen-board,
-body[data-screen="guide"] #screen-guide { display: flex; }
+body[data-screen="guide"] #screen-guide,
+body[data-screen="exit"] #screen-exit { display: flex; }
 
 /* 시작 화면 */
 #screen-start {
@@ -335,6 +343,29 @@ kbd {
   background: rgba(8, 20, 42, 0.58); backdrop-filter: blur(3px);
   align-items: center; justify-content: center; padding: 14px; overflow-y: auto;
 }
+
+/* v4.2: 메인 메뉴 나가기 버튼 + 종료 안내 모달 */
+.start-exit-row { display: flex; justify-content: center; margin-top: 2px; }
+.exit-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.62); border-radius: 999px;
+  padding: 9px 22px 9px 12px; min-height: 42px;
+  background: rgba(15, 42, 82, 0.88); color: #fff;
+  font-size: 14px; font-weight: 800; letter-spacing: 0.01em;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+.exit-btn:active { transform: scale(0.97); background: rgba(15, 42, 82, 0.98); }
+.exit-ico {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: #ff5a3c; color: #fff; font-size: 12px; font-weight: 900; line-height: 1;
+}
+.exit-card { width: min(420px, 100%); }
+.exit-msg { text-align: center; }
+.exit-main {
+  margin: 0; font-size: 15px; font-weight: 800; color: var(--navy); line-height: 1.55; word-break: keep-all;
+}
+.exit-main b { color: #c0392b; font-weight: 900; }
+.exit-sub { margin: 8px 0 0; font-size: 12px; font-weight: 700; color: #6b7f9c; line-height: 1.45; word-break: keep-all; }
 .card {
   width: min(480px, 100%); max-height: 100%; overflow-y: auto;
   background: #ffffff; border-radius: 22px; padding: 18px 16px 16px;
@@ -707,3 +738,17 @@ kbd {
   .ms-item { font-size: 11px; }
   .pin-rs { display: none; }
 }
+
+/* ================= v4.2: 주행 중 홈 버튼 · 나가기 ================= */
+/* 가로로 낮은 화면(844×390 등)에서 버튼 5개가 하단 조종 버튼과 겹치지 않게 콤팩트 */
+@media (max-height: 480px) {
+  .hud-btns { gap: 5px; }
+  .hud-btn { min-height: 36px; padding: 4px 12px 4px 9px; font-size: 12px; }
+  .hud-btn svg { width: 16px; height: 16px; }
+}
+/* 시작 화면: 나가기 버튼까지 첫 화면(390×844)에 들어오도록 시작 패널 간격만 살짝 조밀하게 */
+.start-panel { gap: 5px; }
+.start-exit-row { margin-top: 0; }
+.exit-btn { min-height: 40px; padding: 8px 20px 8px 11px; }
+/* 시작 화면은 작은 폰에서 세로 스크롤(나가기 버튼 도달) 허용 */
+#screen-start { touch-action: pan-y; -webkit-overflow-scrolling: touch; }
