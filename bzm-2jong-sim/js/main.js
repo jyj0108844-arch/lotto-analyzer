@@ -1,8 +1,8 @@
 // 바즐모 2종소형 기능시험 연습장 v2 — UI · 입력 · 기록 · 공유 · 명예의 전당
-import { SoundEngine } from './audio.js?v=21';
-import { Game } from './game.js?v=21';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=21';
-import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=21';
+import { SoundEngine } from './audio.js?v=22';
+import { Game } from './game.js?v=22';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=22';
+import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=22';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -226,7 +226,7 @@ function onFrame(f) {
   const deg = Math.round((f.steer || 0) * 180 / Math.PI);
   if (deg !== lastFrame.deg) {
     lastFrame.deg = deg;
-    updateSteerDisplay(f.steer || 0, f.steerMax || 0.88, deg);
+    updateSteerDisplay(f.steer || 0, f.steerMax || 0.95, deg);
   }
   // 출발 카운트다운
   const cdEl = $('hud-countdown');
@@ -671,11 +671,18 @@ function renderBoard() {
 lb.subscribe(() => { if (screen === 'board') renderBoard(); });
 
 // ---------- v19: 사용법 모달 ----------
-function openGuide(returnTo) {
+function openGuide(returnTo, goto) {
   guideReturn = returnTo === 'pause' ? 'pause' : 'start';
   setScreen('guide');
+  updateInstallUI();
   const body = document.querySelector('#screen-guide .guide-body');
-  if (body) body.scrollTop = 0;
+  if (body) {
+    body.scrollTop = 0;
+    if (goto === 'install') {           // v3.2: '📱 앱 설치' 버튼으로 열면 설치 안내 카드로 바로 스크롤
+      const el = document.getElementById('guide-install');
+      if (el) requestAnimationFrame(() => { body.scrollTop = Math.max(0, el.offsetTop - body.offsetTop - 6); });
+    }
+  }
 }
 function closeGuide() {
   audio.uiClick();
@@ -684,6 +691,50 @@ function closeGuide() {
 }
 if ($('btn-start-guide')) $('btn-start-guide').addEventListener('click', () => { audio.unlock(); audio.uiClick(); openGuide('start'); });
 if ($('btn-pause-guide')) $('btn-pause-guide').addEventListener('click', () => { audio.uiClick(); openGuide('pause'); });
+if ($('btn-start-install')) $('btn-start-install').addEventListener('click', () => { audio.unlock(); audio.uiClick(); openGuide('start', 'install'); });
+if ($('btn-pause-install')) $('btn-pause-install').addEventListener('click', () => { audio.uiClick(); openGuide('pause', 'install'); });
+
+// ---------- v3.2: 스마트폰 홈 화면에 앱으로 설치하기 ----------
+//   · 안드로이드 크롬: beforeinstallprompt 를 잡아 두었다가 '앱 설치하기' 원클릭 버튼으로 띄운다(지원 기기만 버튼 표시).
+//   · 아이폰 사파리: 공유(□↑) → 홈 화면에 추가 → 추가 안내를 보여 준다.
+//   · 이미 앱(standalone/fullscreen)으로 실행 중이면 "이미 앱으로 설치되어 실행 중이에요" 배너만 보여 준다.
+let installPrompt = null;
+function isStandaloneApp() {
+  try {
+    if (window.navigator.standalone === true) return true;               // iOS Safari 홈 화면 앱
+    const mq = window.matchMedia;
+    if (!mq) return false;
+    return !!(mq('(display-mode: standalone)').matches || mq('(display-mode: fullscreen)').matches || mq('(display-mode: minimal-ui)').matches);
+  } catch (e) { return false; }
+}
+function updateInstallUI() {
+  const card = document.getElementById('guide-install');
+  if (!card) return;
+  const standalone = isStandaloneApp();
+  card.classList.toggle('installed', standalone);
+  card.classList.toggle('can-install', !!installPrompt && !standalone);
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/.test(ua);
+  card.querySelectorAll('.inst-row[data-os]').forEach((row) => {
+    row.classList.toggle('mine', (row.dataset.os === 'ios' && isIOS) || (row.dataset.os === 'android' && isAndroid));
+  });
+}
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; updateInstallUI(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; updateInstallUI(); });
+if ($('btn-install-app')) {
+  $('btn-install-app').addEventListener('click', async () => {
+    if (!installPrompt) return;
+    audio.unlock(); audio.uiClick();
+    try { installPrompt.prompt(); await installPrompt.userChoice; } catch (e) { /* ignore */ }
+    installPrompt = null;
+    updateInstallUI();
+  });
+}
+try {
+  const mq = window.matchMedia && window.matchMedia('(display-mode: standalone)');
+  if (mq && mq.addEventListener) mq.addEventListener('change', updateInstallUI);
+} catch (e) { /* ignore */ }
 if ($('btn-guide-x')) $('btn-guide-x').addEventListener('click', closeGuide);
 if ($('btn-guide-close')) $('btn-guide-close').addEventListener('click', closeGuide);
 if ($('screen-guide')) $('screen-guide').addEventListener('click', (e) => { if (e.target === $('screen-guide')) closeGuide(); });
@@ -906,9 +957,10 @@ setScreen('start');
 updateCamLabel();
 updateGuideLabel();
 updateFullscreenLabel();
+updateInstallUI();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=21 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=22 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {

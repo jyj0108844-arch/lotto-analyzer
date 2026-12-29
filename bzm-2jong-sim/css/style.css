@@ -256,6 +256,8 @@ body[data-screen="guide"] #screen-guide { display: flex; }
 .start-util { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
 .start-util .mini { padding: 4px 9px; }
 .guide-btn { border-color: rgba(255, 255, 255, 0.72); background: rgba(15, 42, 82, 0.82); }
+.install-btn { border-color: rgba(255, 255, 255, 0.85); background: linear-gradient(180deg, #2fbc70, #148a4b); }
+.install-pause-btn { color: var(--navy); }
 .steer-seg {
   display: inline-flex; align-items: center; gap: 3px;
   background: rgba(15, 42, 82, 0.82); border: 1.5px solid rgba(255, 255, 255, 0.5);
@@ -582,4 +584,28 @@ kbd {
   .pad.go { width: clamp(76px, 24vw, 114px); height: clamp(76px, 24vw, 114px); }
   .start-util .mini { padding: 4px 6px; font-size: 9.5px; }
   .g-courses-grid { grid-template-columns: 1fr; }
+}
+
+/* v3.2: 앱 설치 안내 카드 */
+.g-install { background: #eefaf2; border-color: #b6e6c9; }
+.g-installed-msg { display: none; background: #12b85a; color: #fff; font-size: 12.5px; font-weight: 900; border-radius: 10px; padding: 8px 9px; text-align: center; }
+.g-install.installed .g-installed-msg { display: block; }
+.g-install.installed .inst-body { display: none; }
+.inst-body { display: flex; flex-direction: column; gap: 7px; }
+.btn-install-oneclick {
+  display: none; width: 100%; border: none; border-radius: 12px; padding: 10px 12px;
+  background: linear-gradient(180deg, #2fbc70, #148a4b); color: #fff; font-size: 14px; font-weight: 900;
+  box-shadow: 0 4px 12px rgba(20, 138, 75, 0.35), inset 0 -3px 0 rgba(0, 60, 30, 0.3);
+}
+.g-install.can-install .btn-install-oneclick { display: block; }
+.inst-row { display: flex; gap: 8px; align-items: flex-start; background: #fff; border: 1.5px solid #cfe9d9; border-radius: 12px; padding: 8px 9px; }
+.inst-row.mine { border-color: #ffb45a; box-shadow: 0 2px 8px rgba(255, 106, 0, 0.14); }
+.g-os { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 19px; background: #fff; border: 1.5px solid #c9d6e8; }
+.inst-badge { display: none; margin-left: 5px; font-size: 9.5px; font-weight: 900; color: #fff; background: var(--orange); border-radius: 999px; padding: 1px 6px; vertical-align: middle; }
+.inst-row.mine .inst-badge { display: inline-block; }
+.inst-steps { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.inst-steps span { font-size: 11.5px; font-weight: 700; color: #2b4a6f; line-height: 1.4; word-break: keep-all; }
+.inst-steps b:first-child { display: inline-block; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 50%; background: #35507a; color: #fff; font-size: 10px; margin-right: 3px; }
+@media (max-width: 380px) {
+  .inst-steps span { font-size: 11px; }
 }

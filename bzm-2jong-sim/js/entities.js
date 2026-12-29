@@ -1,12 +1,12 @@
 // 3D 월드(낮 기능시험장 v3) + 아퀼라 300S 스타일 시험용 모터사이클/응시자 + 시험감독관/대기석
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=21';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=22';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeVestFrontTexture, makeTankDecalTexture,
   makeMirrorTexture, makePlateTexture, makeCloudTexture, makeBannerTexture, makeAdBannerTexture,
   buildingWindowRects, KFONT,
-} from './textures.js?v=21';
+} from './textures.js?v=22';
 
 // ---------- v2: 시험장 광고 현수막 10종 (우리 채널 홍보 + 제휴 예시) ----------
 const AD_BANNERS = [
@@ -170,13 +170,13 @@ function buildGround(scene) {
     group.add(grate);
   }
 
-  // 노란 검지선 (도장면 — 살짝 거친 페인트)
+  // 노란 검지선 (도장면 — 살짝 거친 페인트) — 공식 10cm 황색 실선, 판정 경계와 같은 좌표
   const yellowMat = new THREE.MeshStandardMaterial({ color: 0xffc41f, roughness: 0.62, metalness: 0.0 });
   const lineGroup = new THREE.Group();
   for (const id of ORDER) {
     const c = COURSES[id];
     for (const [x1, d1, x2, d2] of courseBoundaryLines(c)) {
-      lineGroup.add(segmentBox(x1, d1, x2, d2, 0.085, 0.012, yellowMat, 0.008));
+      lineGroup.add(segmentBox(x1, d1, x2, d2, 0.10, 0.012, yellowMat, 0.008));
     }
   }
   group.add(lineGroup);
@@ -184,15 +184,7 @@ function buildGround(scene) {
   // 흰색 표선
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f4f6, roughness: 0.6 });
   group.add(segmentBox(-2.0, 2.3, 2.0, 2.3, 0.28, 0.012, whiteMat, 0.008));
-  group.add(segmentBox(-15.2, 81.0, -10.8, 81.0, 0.30, 0.012, whiteMat, 0.008));
-  const blackMat = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.55 });
-  for (let i = 0; i < 6; i++) {
-    if (i % 2 === 0) continue;
-    const cx = -15.0 + (i + 0.5) * 0.733;
-    const sq = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.013, 0.22), blackMat);
-    sq.position.set(cx, 0.009, D2Z(81.0));
-    group.add(sq);
-  }
+  // v3.2: 연속진로전환 양쪽 끝(입구 56.5 · 출구 83.5, 폭 3m)은 courseBoundaryLines의 노란 실선으로 통일
   const dashMat = new THREE.MeshStandardMaterial({ color: 0xdfe5ea, roughness: 0.65 });
   const dashSeg = (x1, d1, x2, d2, on = 0.7, off = 0.7) => {
     const len = Math.hypot(x2 - x1, d2 - d1);
@@ -205,20 +197,28 @@ function buildGround(scene) {
   };
   dashSeg(0, 0.4, 0, 2.0);
 
-  // 좁은길 판(폭 40cm, 높이 5cm, 길이 15m)
+  // 좁은길 판(폭 40cm, 높이 5cm, 길이 15m, 경사부 0.4m) — 판 위치는 course.js 한 곳에서만 정한다
+  const jp = COURSES.jopbeun.plank;
   const concreteTex = makeConcreteTexture(4);
   concreteTex.repeat.set(1, 12);
   const plankMat = new THREE.MeshStandardMaterial({ map: concreteTex, color: 0xf0ede6, roughness: 0.9 });
-  const plank = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 15.0), plankMat);
-  plank.position.set(-13, 0.025, D2Z(47.5));
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, jp.d1 - jp.d0), plankMat);
+  plank.position.set(jp.x, 0.025, D2Z((jp.d0 + jp.d1) / 2));
   plank.castShadow = true;
   plank.receiveShadow = true;
   group.add(plank);
+  // 경사부 0.4m (입구 쪽 완만한 램프: 지면 0 → 5cm)
+  const rampLen = jp.ramp || 0.4;
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.014, Math.hypot(rampLen, jp.h) + 0.01), plankMat);
+  ramp.position.set(jp.x, 0.025, D2Z(jp.d0 - rampLen / 2));
+  ramp.rotation.x = Math.atan2(jp.h, rampLen);
+  ramp.receiveShadow = true;
+  group.add(ramp);
   for (const sx of [-0.165, 0.165]) {
-    group.add(segmentBox(-13 + sx, 40.06, -13 + sx, 54.94, 0.04, 0.008, yellowMat, 0.054));
+    group.add(segmentBox(jp.x + sx, jp.d0 + 0.06, jp.x + sx, jp.d1 - 0.06, 0.04, 0.008, yellowMat, 0.054));
   }
-  group.add(segmentBox(-13.2, 40.0, -12.8, 40.0, 0.06, 0.008, whiteMat, 0.054));
-  group.add(segmentBox(-13.2, 55.0, -12.8, 55.0, 0.06, 0.008, whiteMat, 0.054));
+  group.add(segmentBox(jp.x - jp.halfW, jp.d0, jp.x + jp.halfW, jp.d0, 0.06, 0.008, whiteMat, 0.054));
+  group.add(segmentBox(jp.x - jp.halfW, jp.d1, jp.x + jp.halfW, jp.d1, 0.06, 0.008, whiteMat, 0.054));
 
   // 추천 주행선(가이드라인)
   const guide = buildGuideMesh(GUIDE_POINTS);
@@ -234,17 +234,20 @@ function buildGround(scene) {
     m.position.set(x, 0.015, D2Z(d));
     labelGroup.add(m);
   };
+  const gx = COURSES.guljeol.geo.exitX;      // 굴절 출구 레인 중심 x (-10.0)
+  const jx = COURSES.jopbeun.plank.x;        // 좁은길·연속진로전환 중심 x (-17.408)
   addLabel(makeLabelTexture('출    발', { color: '#ffffff', size: 76, font: 900 }), 4.4, 2.3, 3.4, 1.0);
-  addLabel(makeLabelTexture('① 굴절코스', { color: '#ffffff', sub: '폭 1.0m · 직각 두 번', size: 62 }), 5.7, 5.0, 4.9, 1.4);
-  addLabel(makeLabelTexture('② 곡선코스', { color: '#ffffff', sub: '반지름 6m S자 · 폭 1.0m', size: 62 }), -1.4, 26.5, 6.0, 1.6);
-  addLabel(makeLabelTexture('③ 좁은길코스', { color: '#ffffff', sub: '폭 40cm · 높이 5cm · 길이 15m', size: 58 }), -6.6, 45.0, 6.4, 1.7);
-  addLabel(makeLabelTexture('④ 연속진로전환', { color: '#ffffff', sub: '콘 5개 · 4.5m 간격', size: 58 }), -6.6, 68.0, 6.4, 1.7);
-  addLabel(makeLabelTexture('결 승', { color: '#ffffff', size: 72, font: 900 }), -8.0, 81.0, 3.0, 0.95);
+  addLabel(makeLabelTexture('① 굴절코스', { color: '#ffffff', sub: '폭 1.0m · 모퉁이 반경 1m', size: 62 }), 6.2, 4.6, 4.9, 1.4);
+  addLabel(makeLabelTexture('② 곡선코스', { color: '#ffffff', sub: '반지름 6m S자 · 폭 1.0m', size: 62 }), -4.2, 26.5, 6.0, 1.6);
+  addLabel(makeLabelTexture('③ 좁은길코스', { color: '#ffffff', sub: '폭 40cm · 높이 5cm · 길이 15m', size: 58 }), jx + 6.4, 45.0, 6.4, 1.7);
+  addLabel(makeLabelTexture('④ 연속진로전환', { color: '#ffffff', sub: '폭 3m · 콘 5개 · 4.5m 간격', size: 58 }), jx + 6.4, 68.0, 6.4, 1.7);
+  addLabel(makeLabelTexture('결 승', { color: '#ffffff', size: 72, font: 900 }), jx + 4.0, COURSES.slalom.exitD, 3.0, 0.95);
   group.add(labelGroup);
 
   // 연습용 주황 콘(코스 옆 장식)
   const decoCones = [
-    [-1.6, 2.3], [1.6, 2.3], [-8.6, 18.8], [-13.6, 37.8], [-12.4, 37.8], [-10.2, 56.2], [-15.8, 56.2], [-15.2, 80.2], [-10.8, 80.2],
+    [-1.6, 2.3], [1.6, 2.3], [gx - 1.6, 19.0], [jx - 0.6, 37.8], [jx + 0.6, 37.8],
+    [jx + 2.8, 56.2], [jx - 2.8, 56.2], [jx - 2.3, COURSES.slalom.exitD + 0.5], [jx + 2.3, COURSES.slalom.exitD + 0.5],
   ];
   for (const [x, d] of decoCones) {
     const c = makeSmallCone(0.26);
@@ -522,12 +525,12 @@ function buildExamProps(group) {
   props.add(ex1.group);
   examiners.push({ ...ex1, phase: 0.3, headYaw: 0, gest: 0, baseX: 2.05, baseZ: -2.65 });
 
-  // ---------- 감독관 2: 굴절/곡선 경계 감시 ----------
+  // ---------- 감독관 2: 굴절/곡선 경계 감시 (곡선코스 진입 레인은 x=-10) ----------
   const ex2 = createPerson({ examiner: true, cap: true, shirt: personMats().shirt2 });
-  ex2.group.position.set(-4.2, 0, -22.5);
-  ex2.group.rotation.y = Math.atan2(-7.5 - (-4.2), -26 - (-22.5)); // 코스 쪽
+  ex2.group.position.set(-7.2, 0, -22.5);
+  ex2.group.rotation.y = Math.atan2(-10.5 - (-7.2), -26 - (-22.5)); // 코스 쪽
   props.add(ex2.group);
-  examiners.push({ ...ex2, phase: 1.7, headYaw: 0, gest: 0, baseX: -4.2, baseZ: -22.5 });
+  examiners.push({ ...ex2, phase: 1.7, headYaw: 0, gest: 0, baseX: -7.2, baseZ: -22.5 });
 
   // ---------- 시험관리 부스 (출발선 오른쪽) ----------
   const booth = new THREE.Group();

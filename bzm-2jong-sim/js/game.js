@@ -1,10 +1,12 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt } from './course.js?v=21';
-import { buildWorld, createBike } from './entities.js?v=21';
-import { makeScoreboardDisplay } from './textures.js?v=21';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN } from './course.js?v=22';
+import { buildWorld, createBike } from './entities.js?v=22';
+import { makeScoreboardDisplay } from './textures.js?v=22';
 
-const MAX_STEER = 0.88;          // 최대 조향각(rad) ≈ 50° → 저속 최소 회전반경 ≈ 1.33m
+// v3.2: 최대 조향각 0.95rad(≈54°) — 1.43m 축거에서 저속 풀락(핸들 끝까지 + 차체 리임) 후륜 회전반경 ≈ 1.19m
+//   → 공식 굴절코스(폭 1m·안쪽 모퉁이 반경 1m)를 바깥쪽으로 붙어 진입해 한 번에 꺾어 빠져나올 수 있는 회전 여유.
+const MAX_STEER = 0.95;
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
 const SPEED_MID = 1.9;           // GO + CLUTCH
 const SPEED_CRAWL = 1.15;        // CLUTCH만 (≈ 4 km/h)
@@ -81,7 +83,7 @@ export class Game {
     this.run = null;
     this.bike = this.makeBikeState(0, 0, 0);
     this.inputEnabled = false;
-    this.courseState = { contactCd: 0 };
+    this.courseState = { contactCd: 0, onLine: false, courseId: null };
     this.cones = COURSES.slalom.cones.map((c, i) => ({ x: c.x, d: c.d, knocked: false, mesh: this.world.slalomCones[i], fallT: 0, dir: 1 }));
     this.footTimer = 0;
     this.footSide = 1;
@@ -319,7 +321,7 @@ export class Game {
       finished: false,
       disqualified: null,
     };
-    this.courseState = { contactCd: 0 };
+    this.courseState = { contactCd: 0, onLine: false, courseId: null };
     this.resetCones();
     this.footTimer = 0;
     this.currentCourseId = null;
@@ -499,9 +501,13 @@ export class Game {
     const leanTarget = b.steer * Math.min(1, b.v / 2.2) * 0.58 + wobble * 0.40;
     b.lean += (leanTarget - b.lean) * Math.min(1, dt * 9);
 
-    // 좁은길 판 높이
-    const onPlank = Math.abs(b.x + 13) <= 0.24 && b.d >= 39.95 && b.d <= 55.05;
-    b.y += ((onPlank ? 0.05 : 0) - b.y) * Math.min(1, dt * 14);
+    // 좁은길 판 높이 (경사부 0.4m 램프 포함)
+    const jopPlank = COURSES.jopbeun.plank;
+    let plankH = 0;
+    if (Math.abs(b.x - jopPlank.x) <= 0.24 && b.d >= jopPlank.d0 - jopPlank.ramp && b.d <= jopPlank.d1 + 0.05) {
+      plankH = jopPlank.h * Math.min(1, Math.max(0, (b.d - (jopPlank.d0 - jopPlank.ramp)) / jopPlank.ramp));
+    }
+    b.y += (plankH - b.y) * Math.min(1, dt * 14);
     void vPrev;
 
     // ---- 코스 판정 ----
@@ -509,25 +515,33 @@ export class Game {
     r.t += dt;
     const cid = this.activeCourseAt(b.d);
     this.currentCourseId = cid;
+    // 감점 쿨다운 타이머는 코스 밖에서도 흐른다
+    const cs = this.courseState;
+    if (cs.contactCd > 0) cs.contactCd = Math.max(0, cs.contactCd - dt);
     if (cid) {
       const c = COURSES[cid];
+      if (cs.courseId !== cid) { cs.courseId = cid; cs.onLine = false; } // 코스가 바뀌면 접촉 상태 새로 시작
       if (cid === 'slalom') {
         this.checkCones();
       } else {
         const fx = b.x - WHEELBASE * Math.sin(b.phi);
         const fd = b.d + WHEELBASE * Math.cos(b.phi);
-        // 바퀴 폭 절반(약 6cm)은 선에 닿아도 안쪽으로 보정
-        const tol = 0.06;
-        const inF = c.contains(fx, fd, tol);
-        const inR = c.contains(b.x, b.d, tol);
-        if (!inF || !inR) {
-          if (this.courseState.contactCd <= 0) {
-            this.addPenalty(cid === 'jopbeun' ? '좁은길 이탈' : '검지선 접촉', cid);
-            this.courseState.contactCd = 1.5;
+        // v3.2: 판정은 실제 앞·뒷바퀴 접지면(타이어 폭)만 — 앞 120/80-16(반폭 6cm), 뒤 150/80-15(반폭 7.5cm)
+        const inF = c.contains(fx, fd, TIRE_FRONT_HALF);
+        const inR = c.contains(b.x, b.d, TIRE_REAR_HALF);
+        const touching = !inF || !inR;
+        // 접촉 이벤트 기반: 처음 닿을 때만 감점, 그대로 스쳐 이어지면 재감점 없음.
+        // 쿨다운(LINE_TOUCH_COOLDOWN=1.8초)이 지난 뒤 “벗어났다가 다시 닿을 때만” 재감점.
+        if (touching) {
+          if (!cs.onLine) {
+            cs.onLine = true;
+            if (cs.contactCd <= 0) {
+              this.addPenalty(cid === 'jopbeun' ? '좁은길 이탈' : '검지선 접촉', cid);
+              cs.contactCd = LINE_TOUCH_COOLDOWN;
+            }
           }
-          this.courseState.contactCd -= dt;
         } else {
-          this.courseState.contactCd = 0;
+          cs.onLine = false;
         }
       }
     }
