@@ -22,6 +22,10 @@ export const TIRE_REAR_HALF = 0.075;    // 150/80-15 → 단면 150mm
 //   (1.5~2.0초 쿨다운 + "선에서 벗어났다가 다시 닿을 때만" 재감점)
 export const LINE_TOUCH_COOLDOWN = 1.8;
 
+// v4.1: 한 번의 실수가 이중 감점으로 번지지 않게 — 감점 하나가 나온 뒤 2.5초 동안은 다른 감점을 겹쳐 주지 않는다.
+//   (굴절 모퉁이에서 뒷바퀴가 선을 물고 멈춰 서는 순간 검지선 접촉 → 발 착지가 연달아 -10, -10 으로 터지던 문제)
+export const PENALTY_GRACE = 2.5;
+
 export const YARD = {
   x0: -25.5, x1: 13.5,
   d0: -12, d1: 86,
@@ -208,9 +212,10 @@ export const COURSES = {
     name: '굴절코스',
     short: '굴절',
     spec: '폭 1.0m · 모퉁이 반경 1m · 10m',
-    hint: '오른쪽 바깥 검지선에 바짝 붙어 반클러치로 천천히, 모퉁이에 닿기 전에 미리 핸들을 끝까지 꺾으세요. 모퉁이는 반경 1m로 둥글어요.',
+    hint: '하늘색 점선은 내 앞바퀴가 지나갈 길이에요. 점선 위에 앞바퀴를 올려놓고 반클러치로 천천히 따라가면 뒷바퀴까지 검지선을 안 밟아요!',
     zone: { d0: 2.8, d1: G_EXIT_D },
-    start: { x: 0, d: 2.0, phi: 0 },
+    // v4.1: 판정 기준점이 뒷바퀴가 되면서 시각 바이크가 0.72m 앞으로 이동 → 시작 위치를 그만큼 뒤로(1.3) — 출발선(2.3) 앞
+    start: { x: 0, d: 1.3, phi: 0 },
     finishD: G_EXIT_D,
     geo: { half: G_HALF, dEntry: G_ENTRY_D, dBot: G_DBOT, dTop: G_DTOP, exitX: GX, filR: G_FIL_R, F1: G_F1, F2: G_F2, O1: G_O1, O2: G_O2, mid: { x: -G_BETWEEN / 2, d: G_MID_D } },
     contains: guljeolContains,
@@ -280,14 +285,18 @@ export function courseAt(d) {
 }
 
 // ---------- 추천 주행선(가이드라인) ----------
-// v3.2: 뒷바퀴 궤적 — 굴절 90° 모퉁이 두 곳 모두 반경 GUIDE_TURN_R(1.5m) 원호 하나로 통과.
-//   · 1번 모퉁이(왼쪽): 입구 오른쪽 벽 쪽(x=0.29)에 붙어 d=4.75 에서 원호 시작 → 가운데 레인 d=6.25 로.
-//   · 2번 모퉁이(오른쪽): 가운데 레인 d=6.25 를 따라 x=-8.22 에서 원호 시작 → 출구 x=-9.72 로.
-//   · 검증(수치): 이 궤적에서 앞·뒷바퀴 접지면이 검지선에서 최소 0.118m 여유(타이어 반폭 제외).
-//     저속 풀락(반클러치) 최소 회전반경 ≈ 1.19m → 1.5m 원호를 여유 있게 따라갈 수 있다.
-export const GUIDE_TURN_R = 1.5;
-const G1 = { xs: 0.29, de1: 6.25 };                 // 1번 모퉁이: 원호 시작 x, 가운데 레인 d(=원호 끝 d)
-const G2 = { xs: -8.22, xe: -9.72 };                // 2번 모퉁이: 원호 시작 x(=xs-GUIDE_TURN_R), 출구 x
+// v4.1: 주행선은 "내 앞바퀴가 지나갈 길"이다.
+//   · 먼저 뒷바퀴(b, 바이시클 모델 기준점)의 안전 궤적을 설계하고,
+//     그 진행방향(접선)으로 WHEELBASE(1.43m)만큼 앞선 점 = 앞바퀴 접지 중심을 이어서 점선을 그린다.
+//   · 1인칭에서 앞바퀴를 점선 위에 올려놓고 따라가면 → 뒷바퀴가 설계된 궤적을 그대로 지난다.
+//   · 굴절 뒷바퀴 궤적(수치 최적화): 1번 모퉁이 반경 1.868m · 2번 모퉁이 반경 1.809m 원호.
+//     저속 풀락 최소 후륜 반경 1.02m보다 훨씬 커서 모바일 터치 조향으로도 여유 있게 따라갈 수 있다.
+//   · 전 구간 최소 여유(타이어 반폭 제외): 뒤 0.181m · 앞 0.180m
+//     (1번 모퉁이 뒤 0.182 / 앞 0.183, 2번 모퉁이 뒤 0.182 / 앞 0.181).
+//     v3.2는 뒷바퀴 궤적만 0.118m 여유였고, 그 궤적을 앞바퀴로 따라가면 앞바퀴가 도로 밖으로 0.17m 벗어났다.
+export const GUIDE_TURN_R = 1.868;
+// 뒷바퀴 궤적 파라미터 — 입구 x, 1번 원호 중심 d, 1번 원호 반경, 2번 원호 시작 x, 2번 입구 d, 2번 원호 반경
+const GG = { xe: 0.236, ce: 4.404, r1: 1.868, x2: -7.953, d2: 6.262, r2: 1.809 };
 
 function arcPts(cx, cd, r, a0, a1, sign, steps) {
   // sign=+1: P = C + r(cos a, sin a)
@@ -300,30 +309,81 @@ function arcPts(cx, cd, r, a0, a1, sign, steps) {
   return pts;
 }
 
-function buildGuide() {
+// 폴리라인을 일정 간격(step)으로 다시 샘플링
+function resamplePolyline(pts, step) {
+  const out = [{ x: pts[0].x, d: pts[0].d }];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const segLen = Math.hypot(b.x - a.x, b.d - a.d);
+    if (segLen < 1e-9) continue;
+    let pos = 0;
+    for (;;) {
+      const need = step - acc;
+      if (pos + need <= segLen + 1e-9) {
+        pos += need;
+        const t = pos / segLen;
+        out.push({ x: a.x + (b.x - a.x) * t, d: a.d + (b.d - a.d) * t });
+        acc = 0;
+      } else {
+        acc += segLen - pos;
+        break;
+      }
+    }
+  }
+  const last = pts[pts.length - 1];
+  const o = out[out.length - 1];
+  if (Math.hypot(last.x - o.x, last.d - o.d) > 1e-6) out.push({ x: last.x, d: last.d });
+  return out;
+}
+
+// 뒷바퀴 궤적 → 앞바퀴 접지 중심 궤적 (진행방향 접선으로 WHEELBASE만큼 앞선 점)
+function frontPathFromRear(rearPts, step = 0.30) {
+  const dense = resamplePolyline(rearPts, 0.05);
+  const front = dense.map((p, i) => {
+    const a = dense[Math.max(0, i - 1)], b = dense[Math.min(dense.length - 1, i + 1)];
+    const dx = b.x - a.x, dd = b.d - a.d;
+    const L = Math.hypot(dx, dd) || 1;
+    return { x: p.x + WHEELBASE * dx / L, d: p.d + WHEELBASE * dd / L };
+  });
+  return resamplePolyline(front, step);
+}
+
+// 뒷바퀴(b) 기준 설계 궤적
+function buildRearGuide() {
   const pts = [];
   const P = (x, d) => pts.push({ x, d });
 
-  // ---------- ① 굴절 ----------
-  const gR = GUIDE_TURN_R;
-  const c1x = G1.xs - gR;                    // -1.21
-  const c1d = G1.de1 - gR;                   // 4.75 (원호 시작 d)
-  P(0.0, 2.2);
-  P(G1.xs, 3.4);
-  P(G1.xs, c1d);
-  arcPts(c1x, c1d, gR, 0, Math.PI / 2, +1, 18).forEach((p) => P(p.x, p.d));   // → (-1.21, 6.25) 서쪽 방향
-  P(G2.xs, G1.de1);                          // 가운데 레인 직선 d=6.25 → (-8.22, 6.25)
-  arcPts(G2.xs, G1.de1 + gR, gR, Math.PI / 2, 0, -1, 18).forEach((p) => P(p.x, p.d));  // → (-9.72, 7.75) 북쪽 방향
-  // 출구 레인 → 곡선코스 진입(중심 -10.0) — d 7.75 → 23.0 동안 −9.72 → −10.0 로 완만히 이동
-  for (const dd of [12, 16, 19, 21.2, 22.9]) {
-    const t = (dd - (G1.de1 + gR)) / (23 - (G1.de1 + gR));
-    P(G2.xe + (GOK_ENTRY_X - G2.xe) * t, dd);
+  // ---------- ① 굴절 (뒷바퀴 궤적) ----------
+  // 입구: (0, 0.4) → 완만히 오른쪽(x=0.236)으로
+  for (let i = 0; i <= 20; i++) {
+    const u = i / 20, s = u * u * (3 - 2 * u);
+    P(GG.xe * s, 0.4 + (2.5 - 0.4) * u);
+  }
+  for (let d = 2.75; d < GG.ce - 1e-6; d += 0.25) P(GG.xe, d);
+  // 1번 모퉁이(왼쪽 90°): 중심 (xe-r1, ce), 반경 r1, 0→90°
+  arcPts(GG.xe - GG.r1, GG.ce, GG.r1, 0, Math.PI / 2, +1, 24).forEach((p) => P(p.x, p.d));
+  // 가운데 레인: 1번 출구 d(ce+r1) → 2번 입구 d2 로 완만한 S
+  const xa = GG.xe - GG.r1, d1 = GG.ce + GG.r1;
+  const Lm = xa - GG.x2;
+  for (let i = 1; i <= 30; i++) {
+    const u = i / 30, s = u * u * (3 - 2 * u);
+    P(xa - Lm * u, d1 + (GG.d2 - d1) * s);
+  }
+  // 2번 모퉁이(오른쪽 90°): 중심 (x2, d2+r2), 반경 r2, -90°→-180°
+  arcPts(GG.x2, GG.d2 + GG.r2, GG.r2, -Math.PI / 2, -Math.PI, +1, 24).forEach((p) => P(p.x, p.d));
+  // 출구 레인 직선 → 곡선코스 진입(중심 -10.0)으로 완만히
+  const xex = GG.x2 - GG.r2, dex = GG.d2 + GG.r2;
+  for (let d = dex + 0.25; d <= 19.5 + 1e-6; d += 0.25) P(xex, d);
+  for (let i = 1; i <= 12; i++) {
+    const u = i / 12, s = u * u * (3 - 2 * u);
+    P(xex + (GOK_ENTRY_X - xex) * s, 19.5 + (22.0 - 19.5) * u);
   }
 
   // ---------- ② 곡선: 중심선(반경 6m) S자 (두 호 각 67.5°, 합 135° = 외측원주 3/8) ----------
   P(GOK_ENTRY_X, 23.0);
-  arcPts(S_C1.x, S_C1.d, R_CURVE, 0, S_A, +1, 20).forEach((p) => P(p.x, p.d));
-  arcPts(S_C2.x, S_C2.d, R_CURVE, S_A, 0, -1, 20).forEach((p) => P(p.x, p.d));
+  arcPts(S_C1.x, S_C1.d, R_CURVE, 0, S_A, +1, 24).forEach((p) => P(p.x, p.d));
+  arcPts(S_C2.x, S_C2.d, R_CURVE, S_A, 0, -1, 24).forEach((p) => P(p.x, p.d));
   P(S_END.x, 36.5);
   P(JOP_X, 39.6);
 
@@ -340,7 +400,11 @@ function buildGuide() {
   return pts;
 }
 
+// 가이드 = 앞바퀴 접지 중심이 지나갈 길 (0.30m 간격)
+function buildGuide() { return frontPathFromRear(buildRearGuide(), 0.30); }
+
 export const GUIDE_POINTS = buildGuide();
+export const GUIDE_REAR_POINTS = buildRearGuide();   // QA 검증용(설계 기준 뒷바퀴 궤적)
 
 // 곡선/좁은길·연속진로전환 경계 노란선(그리기용) — 좌표쌍 배열 [x1,d1,x2,d2]
 export function courseBoundaryLines(course) {

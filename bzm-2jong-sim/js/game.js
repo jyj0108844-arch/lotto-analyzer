@@ -1,9 +1,15 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN } from './course.js?v=23';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=23';
-import { makeScoreboardDisplay } from './textures.js?v=23';
-import { getWeatherPreset } from './weather.js?v=23';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE } from './course.js?v=24';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=24';
+import { makeScoreboardDisplay } from './textures.js?v=24';
+import { getWeatherPreset } from './weather.js?v=24';
+
+// v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
+//   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)
+//   · 시각 모델은 뒷바퀴가 b(물리 기준점)에 오도록 진행방향으로 centerToRear(0.72m) 앞에 배치한다.
+//   · 앞바퀴 접지 중심 = 헤드튜브 피벗(z=0.50)을 축으로 핸들각×steerRatio 만큼 돌아간 앞축(z=0.21) 위치.
+const WM = { centerToRear: 0.72, centerToFront: 0.71, headPivotZ: 0.50, frontAxleZ: 0.21, steerRatio: 0.92, wheelR: 0.305 };
 
 // v4: 그래픽 품질 프리셋 (자동/고화질/가볍게) — 드로우콜·섀도우맵·파티클 예산
 const QUALITY_CFG = {
@@ -373,6 +379,36 @@ export class Game {
     if (!this.ghostEnabled && this.ghostObj) this.ghostObj.visible = false;
   }
 
+  // v4.1: 판정 기준점 = 3D 모델의 실제 타이어 접지 중심과 1:1.
+  //   · b.(x,d)는 뒷바퀴 접지 중심(바이시클 모델 기준점) — 기울기(lean)와 무관하게 제자리
+  //   · 앞바퀴는 헤드튜브 피벗(z=0.50)을 축으로 핸들각(steer×0.92)만큼 돌아간 앞축(z=0.21)이
+  //     기울기(lean)만큼 기울었을 때의 타이어 최하점(접지점)을 그대로 계산한다. (placeBikeVisual의 변환과 동일)
+  wheelPoints(b = this.bike) {
+    const st = b.steer * WM.steerRatio;
+    const sl = Math.sin(b.lean), cl = Math.cos(b.lean);
+    const lx = WM.frontAxleZ * Math.sin(st);                              // lean 프레임: 바이크 왼쪽(+x)
+    const lz = WM.headPivotZ + WM.frontAxleZ * Math.cos(st);              // lean 프레임: 앞쪽(+z)
+    const r = WM.wheelR;
+    // yaw 프레임(월드 정렬)에서 앞바퀴 중심과 기울어진 바퀴면의 법선
+    //   중심 = R_z(-lean) · (lx, r, lz)
+    const cxn = lx * cl + r * sl;
+    const nx = Math.cos(st) * cl, ny = -Math.cos(st) * sl, nz = -Math.sin(st);
+    // 지면 아래(0,-1,0)를 바퀴면에 투영한 방향 = 타이어 최하점(접지점) 방향
+    const dot = -ny;
+    let dx = -dot * nx, dy = -1 - dot * ny, dz = -dot * nz;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    dx /= dl; dy /= dl; dz /= dl;
+    const qx = cxn + r * dx;              // yaw 프레임 접지점: 왼쪽(+x) 오프셋
+    const pz = lz + r * dz;               // yaw 프레임 접지점: 앞쪽(+z) 거리
+    const ahead = WM.centerToRear + pz;
+    const c = Math.cos(b.phi), s = Math.sin(b.phi);
+    return {
+      rx: b.x, rd: b.d,
+      fx: b.x - qx * c - ahead * s,
+      fd: b.d - qx * s + ahead * c,
+    };
+  }
+
   updateGhost() {
     const g = this.ghostObj, gh = this.ghost;
     if (!g) return;
@@ -383,14 +419,14 @@ export class Game {
     const t = this.run ? this.run.t : 0;
     const T = gh.t;
     if (t <= T[0]) {
-      g.position.set(gh.x[0], 0, -gh.d[0]);
+      g.position.set(gh.x[0] - WM.centerToRear * Math.sin(gh.phi[0]), 0, -(gh.d[0] + WM.centerToRear * Math.cos(gh.phi[0])));
       g.rotation.y = gh.phi[0] + Math.PI;
       g.userData.lean.rotation.z = -gh.steer[0] * 0.4;
       return;
     }
     const last = T.length - 1;
     if (t >= T[last]) {
-      g.position.set(gh.x[last], 0, -gh.d[last]);
+      g.position.set(gh.x[last] - WM.centerToRear * Math.sin(gh.phi[last]), 0, -(gh.d[last] + WM.centerToRear * Math.cos(gh.phi[last])));
       g.rotation.y = gh.phi[last] + Math.PI;
       g.userData.lean.rotation.z = 0;
       return;
@@ -405,7 +441,7 @@ export class Game {
     while (p1 - p0 < -Math.PI) p1 += Math.PI * 2;
     const phi = p0 + (p1 - p0) * f;
     const st = gh.steer[lo] + (gh.steer[hi] - gh.steer[lo]) * f;
-    g.position.set(x, 0, -d);
+    g.position.set(x - WM.centerToRear * Math.sin(phi), 0, -(d + WM.centerToRear * Math.cos(phi)));
     g.rotation.y = phi + Math.PI;
     g.userData.lean.rotation.z = -st * 0.4;
   }
@@ -483,6 +519,8 @@ export class Game {
     this.audio.stopEngine();
     this.resetCones();
     this.clearPins();
+    this.footArmed = true;
+    this.penaltyCd = 0;
     this.bike = this.makeBikeState(0, 0, 0);
     this.input.slide = 0;
     this.input.left = false;
@@ -522,9 +560,11 @@ export class Game {
       traceAcc: 0,
     };
     this.courseState = { contactCd: 0, onLine: false, courseId: null };
+    this.penaltyCd = 0;
     this.resetCones();
     this.clearPins();
     this.footTimer = 0;
+    this.footArmed = true;
     this.currentCourseId = null;
     this.pitch = 0; this.prevV = 0;
     this.ghostActiveNow = false;
@@ -576,6 +616,9 @@ export class Game {
   addPenalty(reason, courseId) {
     const r = this.run;
     if (!r || r.finished) return;
+    // v4.1: 한 번의 실수가 이중 감점으로 번지지 않게 — 직전 감점과 2.5초 안에 겹치면 점수를 또 깎지 않는다
+    if (this.penaltyCd > 0) return;
+    this.penaltyCd = PENALTY_GRACE;
     r.score = Math.max(0, r.score - 10);
     const b = this.bike;
     const idx = r.penalties.length;
@@ -593,6 +636,8 @@ export class Game {
   footDown() {
     const r = this.run;
     if (!r || r.finished || this.footTimer > 0) return;
+    if (!this.footArmed) return;               // v4.1: 한 번 멈춤에 한 번만 — 같은 정지에서 발 착지가 반복되며 -10이 쏟아지지 않게
+    this.footArmed = false;
     const b = this.bike;
     this.footSide = Math.sin(b.wobblePhase) >= 0 ? 1 : -1;
     this.footTimer = 1.0;
@@ -601,6 +646,8 @@ export class Game {
     this.audio.footThud();
     const cid = this.currentCourseId || this.activeCourseAt(b.d) || (this.mode === 'full' ? 'guljeol' : this.mode);
     this.addPenalty('발 땅에 닿음', cid);
+    // 같은 순간에 검지선 쿠다운도 맞춰 둔다 — 푸시오프로 선을 스쳐도 이중 감점 없음
+    if (this.courseState) this.courseState.contactCd = Math.max(this.courseState.contactCd || 0, LINE_TOUCH_COOLDOWN);
   }
 
   finishRun() {
@@ -683,6 +730,7 @@ export class Game {
     b.d += b.v * Math.cos(b.phi) * dt;
 
     // 균형(저속 흔들림)
+    if (b.v > 1.05 && !this.footArmed) this.footArmed = true;   // 다시 달릴 만큼 속도가 나면 다음 정지에 다시 발 착지 감점
     if (b.v > 0.35) {
       if (!this.run.moved) {
         this.run.moved = true;
@@ -701,7 +749,10 @@ export class Game {
         } else {
           // v2: 저속 균형 완화 — 흔들림 증가 0.72/s (약 1.4초 여유), 2.0 km/h 이상이면 안정
           b.tilt += dt * 0.72;
-          if (b.tilt >= 1) this.footDown();
+          if (b.tilt >= 1) {
+            if (this.footArmed) this.footDown();
+            else b.tilt = 1;     // 이미 발을 내딪은 정지 — 같은 정지에 또 감점하지 않는다
+          }
         }
       }
     }
@@ -711,11 +762,12 @@ export class Game {
     const leanTarget = b.steer * Math.min(1, b.v / 2.2) * 0.58 + wobble * 0.40;
     b.lean += (leanTarget - b.lean) * Math.min(1, dt * 9);
 
-    // 좁은길 판 높이 (경사부 0.4m 램프 포함)
+    // 좁은길 판 높이 (경사부 0.4m 램프 포함) — 바이크 중앙(뒷바퀴에서 0.72m 앞) 기준
     const jopPlank = COURSES.jopbeun.plank;
+    const pcx = b.x - WM.centerToRear * Math.sin(b.phi), pcd = b.d + WM.centerToRear * Math.cos(b.phi);
     let plankH = 0;
-    if (Math.abs(b.x - jopPlank.x) <= 0.24 && b.d >= jopPlank.d0 - jopPlank.ramp && b.d <= jopPlank.d1 + 0.05) {
-      plankH = jopPlank.h * Math.min(1, Math.max(0, (b.d - (jopPlank.d0 - jopPlank.ramp)) / jopPlank.ramp));
+    if (Math.abs(pcx - jopPlank.x) <= 0.24 && pcd >= jopPlank.d0 - jopPlank.ramp && pcd <= jopPlank.d1 + 0.05) {
+      plankH = jopPlank.h * Math.min(1, Math.max(0, (pcd - (jopPlank.d0 - jopPlank.ramp)) / jopPlank.ramp));
     }
     b.y += (plankH - b.y) * Math.min(1, dt * 14);
     void vPrev;
@@ -739,17 +791,19 @@ export class Game {
     // 감점 쿨다운 타이머는 코스 밖에서도 흐른다
     const cs = this.courseState;
     if (cs.contactCd > 0) cs.contactCd = Math.max(0, cs.contactCd - dt);
+    if (this.penaltyCd > 0) this.penaltyCd = Math.max(0, this.penaltyCd - dt);
     if (cid) {
       const c = COURSES[cid];
       if (cs.courseId !== cid) { cs.courseId = cid; cs.onLine = false; } // 코스가 바뀌면 접촉 상태 새로 시작
       if (cid === 'slalom') {
         this.checkCones();
       } else {
-        const fx = b.x - WHEELBASE * Math.sin(b.phi);
-        const fd = b.d + WHEELBASE * Math.cos(b.phi);
+        // v4.1: 판정점 = 실제 3D 타이어 접지 중심과 1:1 (wheelPoints ↔ placeBikeVisual·entities 모델)
+        //   뒷바퀴 = (b.x, b.d), 앞바퀴 = 조향각까지 반영한 앞축 접지 중심
+        const wp = this.wheelPoints(b);
         // v3.2: 판정은 실제 앞·뒷바퀴 접지면(타이어 폭)만 — 앞 120/80-16(반폭 6cm), 뒤 150/80-15(반폭 7.5cm)
-        const inF = c.contains(fx, fd, TIRE_FRONT_HALF);
-        const inR = c.contains(b.x, b.d, TIRE_REAR_HALF);
+        const inF = c.contains(wp.fx, wp.fd, TIRE_FRONT_HALF);
+        const inR = c.contains(wp.rx, wp.rd, TIRE_REAR_HALF);
         const touching = !inF || !inR;
         // 접촉 이벤트 기반: 처음 닿을 때만 감점, 그대로 스쳐 이어지면 재감점 없음.
         // 쿨다운(LINE_TOUCH_COOLDOWN=1.8초)이 지난 뒤 “벗어났다가 다시 닿을 때만” 재감점.
@@ -785,8 +839,10 @@ export class Game {
 
   checkCones() {
     const b = this.bike;
-    const fx = b.x - WHEELBASE * Math.sin(b.phi), fd = b.d + WHEELBASE * Math.cos(b.phi);
-    const mx = b.x - WHEELBASE * 0.5 * Math.sin(b.phi), md = b.d + WHEELBASE * 0.5 * Math.cos(b.phi);
+    // v4.1: 콘 접촉도 실제 앞·뒷바퀴 접지 중심(+중간점)으로 — 판정·시각 1:1
+    const wp = this.wheelPoints(b);
+    const fx = wp.fx, fd = wp.fd;
+    const mx = (b.x + fx) * 0.5, md = (b.d + fd) * 0.5;
     for (const c of this.cones) {
       if (c.knocked) continue;
       const dd = Math.abs(c.d - b.d);
@@ -809,6 +865,11 @@ export class Game {
   placeBikeVisual(dt) {
     const b = this.bike;
     const o = this.bikeObj;
+    // v4.1: 모델 원점은 두 바퀴 축의 중앙 → 뒷바퀴(판정점 b)보다 진행방향으로 0.72m 앞에 배치한다.
+    //   (v4까지는 원점을 b에 두어 시각 뒷바퀴가 판정점보다 0.72m 뒤에 그려졌고, 그 결과 "보이는 뒷바퀴"와
+    //    "감점되는 뒷바퀴"가 0.72m 어긋났다.)
+    const cx = b.x - WM.centerToRear * Math.sin(b.phi);
+    const cd = b.d + WM.centerToRear * Math.cos(b.phi);
     // v4: 서스펜션 눌림(가속 시 앞 들림 / 감속·브레이킹 시 앞 쏠림) + 엔진 아이들 미세 진동
     let accel = 0;
     if (dt > 0) accel = (b.v - this.prevV) / dt;
@@ -824,10 +885,12 @@ export class Game {
       vib = Math.sin(this.vibT * 47) * amp + Math.sin(this.vibT * 31.3) * amp * 0.5;
       vibRoll = Math.sin(this.vibT * 43.7) * 0.0045 * (1 - k * 0.4);
     }
-    o.yaw.position.set(b.x, b.y + vib, -b.d);
+    o.yaw.position.set(cx, b.y + vib, -cd);
     o.yaw.rotation.y = b.phi + Math.PI;
     o.yaw.rotation.x = this.pitch;
-    o.lean.rotation.z = -b.lean;
+    // v4.1: 차체 기울기(lean)는 접지선(y=0, x=0)을 축으로 회전 — 기울어도 뒷바퀴 접지점은 제자리
+    o.lean.rotation.set(0, 0, -b.lean);
+    o.lean.position.set(0, 0, 0);
     o.steerGroup.rotation.y = b.steer * 0.92;
     o.steerGroup.rotation.z = vibRoll;
     o.steerGroup.position.y = 0.88 - Math.max(0, this.pitch) * 0.30 - vib * 0.5;
@@ -853,19 +916,20 @@ export class Game {
         c.mesh.rotation.x = 0.12 * e;
       }
     }
-    // 해 그림자 추적
+    // 해 그림자 추적 (v4.1: 바이크 중앙 = 뒷바퀴에서 진행방향 0.72m 앞)
     const sun = this.world.sun;
-    sun.position.set(b.x + this.world.SUN_OFFSET.x, this.world.SUN_OFFSET.y, -b.d + this.world.SUN_OFFSET.z);
-    sun.target.position.set(b.x, 0, -b.d);
+    sun.position.set(cx + this.world.SUN_OFFSET.x, this.world.SUN_OFFSET.y, -cd + this.world.SUN_OFFSET.z);
+    sun.target.position.set(cx, 0, -cd);
     sun.target.updateMatrixWorld();
     // v3: 접지 그림자 블롭 추적
-    if (this.world.contactShadow) this.world.contactShadow.position.set(b.x, 0.016, -b.d);
+    if (this.world.contactShadow) this.world.contactShadow.position.set(cx, 0.016, -cd);
   }
 
   updateCamera(dt) {
     const cam = this.camera;
     const b = this.bike;
-    const bx = b.x, bz = -b.d;
+    // v4.1: 체이스·탑뷰 카메라 기준점 = 바이크 중앙(뒷바퀴 b에서 0.72m 앞)
+    const bx = b.x - WM.centerToRear * Math.sin(b.phi), bz = -(b.d + WM.centerToRear * Math.cos(b.phi));
     const t = this.clockT;
     const kPos = 1 - Math.exp(-dt * 6.5);
     const kLook = 1 - Math.exp(-dt * 8.0);

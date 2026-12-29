@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=23';
-import { Game } from './game.js?v=23';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS } from './course.js?v=23';
-import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=23';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=23';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=23';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=23';
+import { SoundEngine } from './audio.js?v=24';
+import { Game } from './game.js?v=24';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=24';
+import { Leaderboard, LB_MAX, sanitizeNick } from './leaderboard.js?v=24';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=24';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=24';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=24';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -1273,7 +1273,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=23 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=24 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
@@ -1287,6 +1287,8 @@ window.__bzm2jong = {
   game,
   lb,
   guide: GUIDE_POINTS,
+  guideRear: GUIDE_REAR_POINTS,
+  guljeolSignedDist,
   courses: COURSES,
   setSteerMode(m) { applySteerMode(m, true); return steerMode; },
   openGuide,

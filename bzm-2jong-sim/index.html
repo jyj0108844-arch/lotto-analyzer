@@ -17,12 +17,12 @@
 <meta property="og:url" content="https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-<link rel="manifest" href="./manifest.webmanifest?v=23">
+<link rel="manifest" href="./manifest.webmanifest?v=24">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./css/style.css?v=23">
+<link rel="stylesheet" href="./css/style.css?v=24">
 <script type="importmap">
 {
   "imports": {
@@ -67,8 +67,13 @@
         </button>
       </div>
     </div>
+  </div>
 
+  <!-- v4.1: 상단 배너 묶음 — 카운트다운 · 코스 안내 · 감점 토스트가 세로로 차례차례 쌓인다(서로·HUD·우측 버튼과 절대 겹치지 않음) -->
+  <div id="banner-stack" aria-live="polite">
     <div id="hud-countdown" class="countdown hidden"></div>
+    <div id="pa-banner" class="pa-banner" role="status"><span class="pa-ico">📢</span><span class="pa-text"></span></div>
+    <div id="toast" class="toast" role="status"></div>
   </div>
 
   <!-- ===== 조종 버튼 ===== -->
@@ -372,7 +377,7 @@
             <span class="g-cam">위에서 <b>탑뷰</b></span>
           </div>
           <div class="g-text">화면 오른쪽 위 <b>눈 모양 버튼</b>이나 <kbd>C</kbd> 키를 누를 때마다 바뀌어요.<br>1인칭은 운전자 눈으로 앞을 보고, 탑뷰는 위에서 바퀴와 선을 봐요.</div>
-          <div class="g-tip"><b>💡 주행선 ON/OFF</b> — 길을 따라 노란 점선이 보여요. <b>ON</b>이면 점선을 따라가기만 하면 돼요! (<kbd>G</kbd> 키 또는 화면 버튼)</div>
+          <div class="g-tip"><b>💡 주행선 ON/OFF</b> — 하늘색 점선은 <b>내 앞바퀴가 지나갈 길</b>이에요. 1인칭에서 <b>앞바퀴를 점선 위에 올려놓고</b> 따라가면 뒷바퀴까지 검지선을 안 밟아요! (<kbd>G</kbd> 키 또는 화면 버튼)</div>
         </div>
 
         <!-- ③ 공식 4코스 & 합격 기준 -->
@@ -462,10 +467,8 @@
     </div>
   </section>
 
-  <div id="pa-banner" class="pa-banner" role="status" aria-live="polite"><span class="pa-ico">📢</span><span class="pa-text"></span></div>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="error-box" class="error-box" hidden></div>
 </div>
-<script type="module" src="./js/main.js?v=23"></script>
+<script type="module" src="./js/main.js?v=24"></script>
 </body>
 </html>
