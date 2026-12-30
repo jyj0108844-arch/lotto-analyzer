@@ -3,6 +3,8 @@
 > 실제 기능시험장 그대로 — 2종소형(원동기 포함 아님·2종소형 한정) 기능시험 4코스를 3D로 연습하는 웹 시뮬레이터.
 > 브라우저에서 설치 없이 바로 실행됩니다(Three.js r169 · Web Audio API · 빌드 스텝 없음).
 >
+> **v4.9 (2026-12-30)** — **카카오톡·문자·SNS 링크 미리보기(OG 카드) 추가 (?v=32)**: ① 전용 미리보기 이미지 `img/og-preview.jpg`(1200×630 · JPG · 약 150KB) — 라이브 체이스 스크린샷을 1.905:1로 크롭·보정하고 네이비 그라데이션 위에 타이틀 **`바즐모 2종소형 기능시험 연습장`**, 서브 **`실제 시험장 그대로 · 3D 시뮬레이터 · 실시간 순위표`**, 배지 **`BZM · 무료 웹게임`**, 4코스 칩(굴절·곡선·좁은길·연속진로전환)을 합성(Noto Sans KR ExtraBold/Bold) ② `index.html` `<head>`에 Open Graph(`og:type`·`og:site_name`·`og:title`·`og:description`·`og:url`·`og:image`·`og:image:secure_url`·`og:image:type/width/height/alt`·`og:locale`) + Twitter Card(`summary_large_image`·`twitter:title`·`twitter:description`·`twitter:image`) + `description`·`canonical` 추가 ③ 기존 `og:title`/`og:description`/`og:url`/`twitter:card`만 있던 상태에서 **`og:image`가 없어 카톡 미리보기 카드에 이미지가 뜨지 않던 문제** 해결 ④ 캐시 버스터 `?v=32`·SW 캐시 `bzm-2jong-v32`. 게임 로직·물리·순위표·QR 고정 주소는 변경 없음.
+>
 > **v4.8 (2026-12-30)** — **공유 · QR 코드 추가 (?v=31)**: ① **메인 메뉴 `📲 공유 · QR` 버튼** — 시작 화면 제목 아래 기록 배지 옆에 작은 QR 썸네일이 들어간 파란색 공유 버튼 추가(스크롤 없이 첫 화면에서 보이고 기존 버튼·시야를 가리지 않음) ② **큼직한 QR 카드 모달** — 누르면 고대비 흰 여백의 큼직한 QR(세로 `min(76vw, 320px)` · 가로 낮은 화면은 QR 왼쪽/안내 오른쪽 2단) · 주소 텍스트(길게 눌러 선택 가능) · `📋 링크 복사` · 모바일 Web Share API 지원 시 `📤 공유하기` · `닫기`(✕·바깥 터치·Esc) ③ **외부 QR API 의존 없음** — `img/share-qr.png`(1080×1080, Python `qrcode` ECC-M · version 5 · 여백 4모듈)를 저장소에 번들, 서비스워커 `install`에서 미리 캐시해 오프라인에서도 즉시 표시. QR에는 `?v=` 없는 고정 주소 `https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/`가 들어가 항상 최신 버전으로 열림(OpenCV QR 디코딩 검증 통과) ④ 캐시 버스터 `?v=31`·SW 캐시 `bzm-2jong-v31`.
 >
 > **v4.7 (2026-12-30)** — **실시간 온라인 순위표 복구(?v=30) · 핸들 시각 회전각 = 실제 조향각 일치 · 최신 아이폰 설치 안내**: ① **순위표 HTTP 400 원인 제거** — Firebase RTDB REST는 `limitToLast` 같은 쿼리 파라미터에 `orderBy`가 없으면 `400 orderBy must be defined when other query parameters are defined`를 돌려준다. v4.6까지 읽기 URL이 `…/entries.json?auth=…&limitToLast=500`이어서 400이 났고, 그 400 때문에 '규칙 거부'와 구분이 안 됐다 → 쿼리 없이 `entries` 전체를 받아 클라이언트에서 정렬·TOP 100 컷(`orderBy`·인덱스 불필요). ② **실시간 자동 반영** — 연결되면 8초마다 자동 새로고침(탭이 보일 때만) · 순위표를 열 때마다 즉시 새로고침 · 내 기록 등록 직후 새로고침 · 익명 idToken(1시간) 만료 시 자동 재발급 후 1회 재시도 · 연결되면 이 기기에만 있던 미동기화 기록도 자동 업로드. ③ **남은 관문은 Firebase 규칙 하나** — 현재 DB 규칙은 `richman_company_v1`만 열려 있고 `bzm_2jong_leaderboard` 노드 규칙이 없어, github.io에서 익명 로그인은 되지만(리퍼러 제한 통과) 읽기는 `401 Permission denied`가 난다. 규칙 변경은 Firebase 콘솔 로그인이 필요해 코드는 규칙이 열리는 순간 자동으로 켜지도록 준비해 두었다(아래 '온라인 순위표 활성화'의 최소 규칙). ④ **3인칭·탑뷰·1인칭 모두 핸들·앞포크·앞바퀴 회전각 = 물리 조향각 1:1** — v4.0~v4.6은 시각 회전이 `steer×0.92`로 8% 덜 꺾여 물리 회전(`ω = v/L·tan(steer)`)·HUD 조향 도(°)와 어긋났다(노멀 풀락 54.4° → 50.1° 표시, 하드 27.5° → 25.3° 표시). `WM.steerRatio 0.92→1.00`으로 통일하고 1인칭 카메라의 `+steer×0.16` 시선 꺾기도 제거해, 모든 시점에서 보이는 회전각 = 물리 조향각 = HUD 도(°)로 일치(헤드리스 실측 delta 0.0000 rad, 자동주행 5개 코스 100점·감점 0 회귀 통과). ⑤ **최신 iOS 사파리 설치 안내** — `페이지 메뉴(⋯)` → `공유` → `홈 화면에 추가` → `추가`(+ `웹 앱으로 열기`가 보이면 켜기, 안 보이면 `동작 편집`)를 예전 아이폰 `공유(□↑)` 안내와 함께 표기. 캐시 버스터 `?v=30`·SW 캐시 `bzm-2jong-v30`.
@@ -120,7 +122,7 @@
 
 ## 온라인 순위표 활성화 (관리자 1단계 — Firebase 콘솔)
 
-**현재 상태(?v=31 기준)**: **2026-12-30 Firebase 규칙 게시 완료 — 온라인 순위표 실시간 연결됨**(`remoteState='ok'`, 8초 자동 새로고침·내 기록 자동 업로드 동작). 기존 `richman_company_v1` 노드는 그대로 두고 형제 노드 `bzm_2jong_leaderboard`만 열었다.
+**현재 상태(?v=32 기준)**: **2026-12-30 Firebase 규칙 게시 완료 — 온라인 순위표 실시간 연결됨**(`remoteState='ok'`, 8초 자동 새로고침·내 기록 자동 업로드 동작). 기존 `richman_company_v1` 노드는 그대로 두고 형제 노드 `bzm_2jong_leaderboard`만 열었다.
 - 기록 확인: 익명 idToken으로 `entries.json` 읽기 성공. 기존 3건(`아라라이더`, `바즐모테스트` ×2)은 사용자 삭제 승인 전이라 건드리지 않는다.
 
 Firebase 콘솔 → Realtime Database → 규칙에서 **기존 `richman_company_v1` 규칙은 그대로 두고**, 같은 레벨(형제 노드)로 아래만 **추가**한다(절대 루트 `.read/.write`를 열지 말 것 — 사내 데이터가 노출된다):
@@ -165,6 +167,7 @@ js/entities.js      # 시험장 월드(건물·전광판·울타리·나무·콘
 js/textures.js      # 절차적 캔버스 텍스처(아스팔트 PBR·유리 외벽·전광판 7세그먼트·데칼·미러·번호판 등)
 js/audio.js         # Web Audio API 엔진/차임/버저/합격 차임/PA 차임 + 음성 안내(지원 시)
 img/share-qr.png    # v4.8 공유 · QR 코드 이미지(고정 주소 · 외부 API 없음, sw install 사전 캐시)
+img/og-preview.jpg  # v4.9 카톡·SNS 링크 미리보기(OG) 이미지 1200×630 JPG
 favicon.svg
 ```
 

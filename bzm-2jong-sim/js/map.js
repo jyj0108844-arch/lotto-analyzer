@@ -1,7 +1,7 @@
 // v4: 결과 화면 미니 탑뷰 맵 + 감점 지점 이름표
 //   - 코스 경계선(노란 검지선)·주행 궤적·감점 핀을 한 장의 캔버스에 그린다(위에서 내려다본 지도).
 //   - 진행 거리 d → 가로(오른쪽), 좌우 x → 세로.
-import { COURSES, ORDER, courseBoundaryLines } from './course.js?v=31';
+import { COURSES, ORDER, courseBoundaryLines } from './course.js?v=32';
 
 // 감점이 난 자리를 사람이 읽는 이름으로: "굴절코스 1번 코너"
 export function locatePenalty(p) {
