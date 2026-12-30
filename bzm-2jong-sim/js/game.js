@@ -1,9 +1,9 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD } from './course.js?v=27';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=27';
-import { makeScoreboardDisplay } from './textures.js?v=27';
-import { getWeatherPreset } from './weather.js?v=27';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD } from './course.js?v=28';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=28';
+import { makeScoreboardDisplay } from './textures.js?v=28';
+import { getWeatherPreset } from './weather.js?v=28';
 
 // v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
 //   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)

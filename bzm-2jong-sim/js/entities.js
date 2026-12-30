@@ -1,14 +1,14 @@
 // 3D 월드(기능시험장 v4 — 날씨 4종·환경맵·비·가로등) + 아퀼라 300S/네이키드/클래식 모터사이클 + 응시자 + 시험감독관/대기석
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=27';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines } from './course.js?v=28';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeVestFrontTexture, makeTankDecalTexture,
   makeMirrorTexture, makePlateTexture, makeCloudTexture, makeBannerTexture, makeAdBannerTexture,
   makeYellowPaintTextures, makeGrateTexture, makeApartmentTextures, makeLampGlowTexture, makePuddleAlphaTexture,
   makePinSpriteTexture, makeBeigeTileTexture, makeTireSidewallTexture, buildingWindowRects, KFONT,
-} from './textures.js?v=27';
-import { getWeatherPreset } from './weather.js?v=27';
+} from './textures.js?v=28';
+import { getWeatherPreset } from './weather.js?v=28';
 
 // ---------- v2: 시험장 광고 현수막 10종 (우리 채널 홍보 + 제휴 예시) ----------
 const AD_BANNERS = [
@@ -416,6 +416,48 @@ function makeSmallCone(h = 0.55) {
   );
   band.position.y = 0.045 + h * 0.48;
   g.add(band);
+  setShadow(g, true, false);
+  return g;
+}
+
+// ---------- v4.5: 연속진로전환 라바콘 3단 겹침 (실제 2종소형 시험장) ----------
+//  - 하단 사각 고무 받침 + 콘 3개를 세로로 포개어 쌓은 모양(콘 높이 0.58m × 3단 → 전체 약 1.31m)
+//  - 단마다 콘의 사각 받침 테두리와 흰 반사 띠가 차례로 보여 "3개를 쌓았다"가 한눈에 읽힌다.
+//  - 충돌 판정(반경 0.30m)·쿨다운·코스 규격(5개소·4.5m 간격)은 game.js/course.js 기존 값 그대로.
+function makeStackedCone(h = 0.58, tiers = 3, step = 0.34) {
+  const g = new THREE.Group();
+  const orange = new THREE.MeshStandardMaterial({ color: 0xff5a1f, roughness: 0.5, metalness: 0.02 });
+  const orangeEdge = new THREE.MeshStandardMaterial({ color: 0xe64a14, roughness: 0.62, metalness: 0.0 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf6f7f8, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.85 });
+
+  const r0 = h * 0.31;                       // 콘 밑동 반지름(약 0.18m)
+  const baseW = Math.min(0.50, h * 0.86);    // 하단 고무 받침 한 변(충돌 반경 0.30m 안에 들어오게)
+  const baseT = 0.05;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(baseW, baseT, baseW), rubber);
+  base.position.y = baseT / 2;
+  g.add(base);
+
+  for (let i = 0; i < tiers; i++) {
+    const y0 = baseT + i * step;
+    if (i > 0) {
+      // 겹쳐 놓은 콘의 사각 받침 테두리 — 아래 콘의 흰 반사 띠 바로 위에 걸쳐 보이게
+      const w = baseW * (0.9 - i * 0.05);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, w), orangeEdge);
+      plate.position.y = y0 + 0.015;
+      g.add(plate);
+    }
+    const body = new THREE.Mesh(new THREE.ConeGeometry(r0, h, 24), orange);
+    body.position.y = y0 + h / 2;
+    g.add(body);
+    const bandR1 = r0 * (1 - 0.36), bandR2 = r0 * (1 - 0.60);
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(bandR2 + 0.006, bandR1 + 0.006, h * 0.2, 24, 1, true),
+      white
+    );
+    band.position.y = y0 + h * 0.48;
+    g.add(band);
+  }
   setShadow(g, true, false);
   return g;
 }
@@ -2458,9 +2500,9 @@ export function buildWorld(scene, scoreboard) {
   const bg = buildBackground(scene, scoreboard);
   const props = bg.props;
 
-  // 연속진로전환 콘 5개
+  // 연속진로전환 콘 5개 — v4.5: 각 지점에 라바콘 3개를 세로로 겹쳐 쌓은 모양(실제 시험장)
   const slalomCones = COURSES.slalom.cones.map((c, i) => {
-    const m = makeSmallCone(0.62);
+    const m = makeStackedCone(0.58, 3, 0.34);
     m.position.set(c.x, 0, D2Z(c.d));
     m.userData = { index: i, knocked: false, fallT: 0, dir: 0 };
     scene.add(m);

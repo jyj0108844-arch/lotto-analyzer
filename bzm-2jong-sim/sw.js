@@ -1,7 +1,7 @@
 // 바즐모 2종소형 기능시험 연습장 — v4 서비스워커 (network-first)
 // 목적: Chrome Android '앱 설치(WebAPK)' 조건 충족 + 오프라인 백업.
-// 정책: network-first — 항상 네트워크에서 최신(?v=27 등)을 먼저 받고, 실패할 때만 캐시 사용.
-const CACHE = 'bzm-2jong-v27';
+// 정책: network-first — 항상 네트워크에서 최신(?v=28 등)을 먼저 받고, 실패할 때만 캐시 사용.
+const CACHE = 'bzm-2jong-v28';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
