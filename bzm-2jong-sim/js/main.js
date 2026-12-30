@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=30';
-import { Game } from './game.js?v=30';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=30';
-import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=30';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=30';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=30';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=30';
+import { SoundEngine } from './audio.js?v=31';
+import { Game } from './game.js?v=31';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=31';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=31';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=31';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=31';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=31';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -1214,6 +1214,87 @@ if ($('btn-exit-back')) {
 }
 if ($('screen-exit')) $('screen-exit').addEventListener('click', (e) => { if (e.target === $('screen-exit')) closeExitModal(); });
 
+// ---------- v4.8: 공유 · QR 모달 (로컬 QR 이미지 img/share-qr.png 번들 — 외부 API 없음) ----------
+// QR에는 ?v= 없는 고정 주소가 들어 있어 항상 최신 버전으로 열린다.
+const SHARE_URL = 'https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/';
+let shareFeedbackTimer = 0;
+function setShareFeedback(text, warn) {
+  const el = $('share-feedback');
+  if (!el) return;
+  clearTimeout(shareFeedbackTimer);
+  el.textContent = text || '';
+  el.classList.toggle('warn', !!warn);
+  if (text) shareFeedbackTimer = setTimeout(() => { el.textContent = ''; el.classList.remove('warn'); }, 3200);
+}
+function openShare() {
+  audio.unlock();
+  setScreen('share');
+  setShareFeedback('');
+  const apiBtn = $('btn-share-api');
+  const mobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  if (apiBtn) apiBtn.classList.toggle('hidden', !(mobile && typeof navigator.share === 'function'));
+}
+function closeShare() {
+  audio.uiClick();
+  setScreen('start');
+  renderBest();
+}
+async function copyShareLink() {
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(SHARE_URL);
+      ok = true;
+    }
+  } catch (e) { /* ignore */ }
+  if (!ok) {
+    const ta = document.createElement('textarea');
+    ta.value = SHARE_URL;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { ta.setSelectionRange(0, SHARE_URL.length); } catch (e) { /* ignore */ }
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+  }
+  const btn = $('btn-share-copy');
+  if (ok) {
+    setShareFeedback('✅ 링크를 복사했어요! 친구에게 붙여넣기만 하면 돼요.');
+    if (btn) {
+      btn.textContent = '✅ 복사됨!';
+      setTimeout(() => { btn.textContent = '📋 링크 복사'; }, 2000);
+    }
+  } else {
+    const u = $('share-url');
+    if (u) {
+      try {
+        const r = document.createRange();
+        r.selectNodeContents(u);
+        const s = window.getSelection();
+        s.removeAllRanges(); s.addRange(r);
+      } catch (e) { /* ignore */ }
+    }
+    setShareFeedback('주소가 선택되었어요 — 길게 눌러 복사해 주세요.', true);
+  }
+}
+async function shareLinkApi() {
+  try {
+    await navigator.share({
+      title: '바즐모 2종소형 기능시험 연습장',
+      text: '실제 시험장 그대로! 2종소형 기능시험을 3D로 연습해 보세요 🏍️',
+      url: SHARE_URL,
+    });
+    setShareFeedback('공유 창을 열었어요.');
+  } catch (e) { /* canceled */ }
+}
+if ($('btn-share-qr')) $('btn-share-qr').addEventListener('click', () => { audio.uiClick(); openShare(); });
+if ($('btn-share-x')) $('btn-share-x').addEventListener('click', closeShare);
+if ($('btn-share-close')) $('btn-share-close').addEventListener('click', closeShare);
+if ($('btn-share-copy')) $('btn-share-copy').addEventListener('click', copyShareLink);
+if ($('btn-share-api')) $('btn-share-api').addEventListener('click', shareLinkApi);
+if ($('screen-share')) $('screen-share').addEventListener('click', (e) => { if (e.target === $('screen-share')) closeShare(); });
+
 // ---------- HUD 버튼 ----------
 const CAM_NAME = { chase: '3인칭', fpv: '1인칭', top: '탑뷰' };
 const CAM_NEXT = { chase: '1인칭', fpv: '탑뷰', top: '3인칭' };
@@ -1400,6 +1481,7 @@ window.addEventListener('keydown', (e) => {
     else if (screen === 'pause') { game.resume(); setScreen('play'); }
     else if (screen === 'board') closeBoard();
     else if (screen === 'guide' && e.key === 'Escape') closeGuide();
+    else if (screen === 'share' && e.key === 'Escape') closeShare();
     else if (screen === 'exit' && e.key === 'Escape') closeExitModal();
   } else if (e.key === 'Enter' && screen === 'start') {
     audio.unlock();
@@ -1457,7 +1539,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=30 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=31 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
@@ -1477,6 +1559,10 @@ window.__bzm2jong = {
   setSteerMode(m) { applySteerMode(m, true); return steerMode; },
   openGuide,
   closeGuide,
+  // v4.8 QA 훅 — 공유 · QR
+  openShare,
+  closeShare,
+  SHARE_URL,
   // v4 QA 훅
   setWeather(id) { return applyWeather(id, true); },
   setBike(id) { applyBikeStyle(id, true); return bikeStyle; },

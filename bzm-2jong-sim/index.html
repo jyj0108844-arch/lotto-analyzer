@@ -17,12 +17,12 @@
 <meta property="og:url" content="https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-<link rel="manifest" href="./manifest.webmanifest?v=30">
+<link rel="manifest" href="./manifest.webmanifest?v=31">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./css/style.css?v=30">
+<link rel="stylesheet" href="./css/style.css?v=31">
 <script type="importmap">
 {
   "imports": {
@@ -126,7 +126,13 @@
       <div class="kicker">BZM · 바즐모 2종소형</div>
       <h1>2종소형 기능시험 <em>연습장</em></h1>
       <p class="sub">실제 기능시험장 그대로 — 100점에서 시작해 <b>90점 이상이면 합격!</b></p>
-      <div id="start-best" class="start-best"></div>
+      <div class="start-head-row">
+        <div id="start-best" class="start-best"></div>
+        <button id="btn-share-qr" class="share-open-btn" type="button" aria-label="공유 · QR 코드 열기">
+          <img class="share-open-thumb" src="./img/share-qr.png" width="24" height="24" alt="" aria-hidden="true">
+          <span>📲 공유 · QR</span>
+        </button>
+      </div>
     </div>
 
     <div class="start-panel">
@@ -354,6 +360,37 @@
     </div>
   </section>
 
+  <!-- ===== v4.8: 공유 · QR 모달 ===== -->
+  <section id="screen-share" class="screen overlay" aria-label="공유 · QR">
+    <div class="card share-card" role="dialog" aria-modal="true" aria-labelledby="share-title">
+      <div class="board-head share-head">
+        <div>
+          <div class="card-kicker">SHARE</div>
+          <h2 class="card-title" id="share-title">📲 공유 · QR</h2>
+        </div>
+        <button id="btn-share-x" class="board-close" type="button" aria-label="공유 QR 닫기">✕</button>
+      </div>
+      <div class="share-body">
+        <div class="share-qr-wrap">
+          <img id="share-qr-img" class="share-qr-img" src="./img/share-qr.png" width="1080" height="1080" alt="바즐모 2종소형 기능시험 연습장 QR 코드 — https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/">
+        </div>
+        <div class="share-info">
+          <p class="share-lead">친구가 <b>휴대폰 카메라</b>로 이 QR을 찍으면 바로 연습장이 열려요!</p>
+          <div class="share-url-row">
+            <span class="share-url-label">주소</span>
+            <span id="share-url" class="share-url" tabindex="0">https://jyj0108844-arch.github.io/lotto-analyzer/bzm-2jong-sim/</span>
+          </div>
+          <div id="share-feedback" class="share-feedback" role="status" aria-live="polite"></div>
+          <div class="share-actions">
+            <button id="btn-share-copy" class="btn-primary share-copy-btn" type="button">📋 링크 복사</button>
+            <button id="btn-share-api" class="btn-ghost hidden" type="button">📤 공유하기</button>
+            <button id="btn-share-close" class="btn-ghost" type="button">닫기</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ===== 사용법 ===== -->
   <section id="screen-guide" class="screen overlay" aria-label="사용법">
     <div class="card guide-card" role="dialog" aria-modal="true" aria-labelledby="guide-title">
@@ -509,6 +546,6 @@
 
   <div id="error-box" class="error-box" hidden></div>
 </div>
-<script type="module" src="./js/main.js?v=30"></script>
+<script type="module" src="./js/main.js?v=31"></script>
 </body>
 </html>
