@@ -648,8 +648,11 @@ kbd {
 .inst-steps { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
 .inst-steps span { font-size: 11.5px; font-weight: 700; color: #2b4a6f; line-height: 1.4; word-break: keep-all; }
 .inst-steps b:first-child { display: inline-block; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 50%; background: #35507a; color: #fff; font-size: 10px; margin-right: 3px; }
+.inst-steps .inst-sub { display: block; margin-top: 1px; font-size: 10.5px; font-weight: 600; color: #5d7a99; line-height: 1.35; }
+.inst-steps .inst-sub b { display: inline; min-width: 0; height: auto; line-height: inherit; border-radius: 0; background: none; color: #3d5f86; font-size: inherit; margin: 0; font-weight: 800; }
 @media (max-width: 380px) {
   .inst-steps span { font-size: 11px; }
+  .inst-steps .inst-sub { font-size: 10px; }
 }
 
 /* ================= v4: 날씨 · 커스터마이즈 · 미션 · 감점 지도 ================= */

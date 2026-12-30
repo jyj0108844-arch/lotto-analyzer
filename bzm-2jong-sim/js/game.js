@@ -1,15 +1,18 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=29';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=29';
-import { makeScoreboardDisplay } from './textures.js?v=29';
-import { getWeatherPreset } from './weather.js?v=29';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=30';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=30';
+import { makeScoreboardDisplay } from './textures.js?v=30';
+import { getWeatherPreset } from './weather.js?v=30';
 
 // v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
 //   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)
 //   · 시각 모델은 뒷바퀴가 b(물리 기준점)에 오도록 진행방향으로 centerToRear(0.72m) 앞에 배치한다.
 //   · 앞바퀴 접지 중심 = 헤드튜브 피벗(z=0.50)을 축으로 핸들각×steerRatio 만큼 돌아간 앞축(z=0.21) 위치.
-const WM = { centerToRear: 0.72, centerToFront: 0.71, headPivotZ: 0.50, frontAxleZ: 0.21, steerRatio: 0.92, wheelR: 0.305 };
+// v4.7 (?v=30): steerRatio 0.92 → 1.00 — 3D 핸들바·앞포크·앞바퀴의 회전각을 실제 물리 조향각(b.steer)과 1:1로 맞춘다.
+//   (v4.0~v4.6은 시각 회전만 0.92배 = 8% 덜 꺾여서, omega=v/L·tan(steer)로 도는 실제 회전과 핸들 표시가 어긋났다.
+//    이제 모든 시점(추적·탑뷰·1인칭)에서 보이는 핸들 회전각 = 물리 조향각 = HUD 조향 도(°).)
+const WM = { centerToRear: 0.72, centerToFront: 0.71, headPivotZ: 0.50, frontAxleZ: 0.21, steerRatio: 1.0, wheelR: 0.305 };
 
 // v4: 그래픽 품질 프리셋 (자동/고화질/가볍게) — 드로우콜·섀도우맵·파티클 예산
 const QUALITY_CFG = {
@@ -415,7 +418,7 @@ export class Game {
 
   // v4.1: 판정 기준점 = 3D 모델의 실제 타이어 접지 중심과 1:1.
   //   · b.(x,d)는 뒷바퀴 접지 중심(바이시클 모델 기준점) — 기울기(lean)와 무관하게 제자리
-  //   · 앞바퀴는 헤드튜브 피벗(z=0.50)을 축으로 핸들각(steer×0.92)만큼 돌아간 앞축(z=0.21)이
+  //   · 앞바퀴는 헤드튜브 피벗(z=0.50)을 축으로 핸들각(steer×WM.steerRatio, v4.7부터 1.00)만큼 돌아간 앞축(z=0.21)이
   //     기울기(lean)만큼 기울었을 때의 타이어 최하점(접지점)을 그대로 계산한다. (placeBikeVisual의 변환과 동일)
   wheelPoints(b = this.bike) {
     const st = b.steer * WM.steerRatio;
@@ -1079,7 +1082,7 @@ export class Game {
     // v4.1: 차체 기울기(lean)는 접지선(y=0, x=0)을 축으로 회전 — 기울어도 뒷바퀴 접지점은 제자리
     o.lean.rotation.set(0, 0, -b.lean);
     o.lean.position.set(0, 0, 0);
-    o.steerGroup.rotation.y = b.steer * 0.92;
+    o.steerGroup.rotation.y = b.steer * WM.steerRatio;   // v4.7: = b.steer (물리 조향각 그대로 — 0.92 클램프 제거)
     o.steerGroup.rotation.z = vibRoll;
     o.steerGroup.position.y = 0.88 - Math.max(0, this.pitch) * 0.30 - vib * 0.5;
     if (o.gauge) o.gauge.set(b.v * 3.6);
@@ -1141,6 +1144,8 @@ export class Game {
     const fx = -Math.sin(b.phi), fz = -Math.cos(b.phi); // 월드 전방
     if (this.camMode === 'fpv') {
       // 1인칭 — 핸들바 바로 뒤·위 운전자 눈에서 전방 주시. 핸들·계기판·미러는 조향을 따라 함께 회전.
+      // v4.7: 카메라 yaw 는 차체 진행방향(b.phi) 그대로 — 예전의 +steer×0.16 시선 꺾기를 빼서
+      //       1인칭에서도 핸들바가 보이는 회전각 = 실제 조향각(b.steer)과 일치한다.
       this.bikeObj.yaw.updateMatrixWorld(true);
       this._fpvPos.copy(this.isPortrait ? FPV_EYE_PORTRAIT : FPV_EYE);
       this.bikeObj.lean.localToWorld(this._fpvPos);
@@ -1148,7 +1153,7 @@ export class Game {
       cam.rotation.order = 'YXZ';
       cam.rotation.set(
         this.isPortrait ? FPV_PITCH_PORTRAIT : FPV_PITCH_LANDSCAPE,
-        b.phi + b.steer * 0.16,
+        b.phi,
         b.lean * 0.38
       );
       cam.fov = this.isPortrait ? FPV_FOV_PORTRAIT : FPV_FOV_LANDSCAPE;

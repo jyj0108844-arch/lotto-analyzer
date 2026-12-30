@@ -3,6 +3,8 @@
 > 실제 기능시험장 그대로 — 2종소형(원동기 포함 아님·2종소형 한정) 기능시험 4코스를 3D로 연습하는 웹 시뮬레이터.
 > 브라우저에서 설치 없이 바로 실행됩니다(Three.js r169 · Web Audio API · 빌드 스텝 없음).
 >
+> **v4.7 (2026-12-30)** — **실시간 온라인 순위표 복구(?v=30) · 핸들 시각 회전각 = 실제 조향각 일치 · 최신 아이폰 설치 안내**: ① **순위표 HTTP 400 원인 제거** — Firebase RTDB REST는 `limitToLast` 같은 쿼리 파라미터에 `orderBy`가 없으면 `400 orderBy must be defined when other query parameters are defined`를 돌려준다. v4.6까지 읽기 URL이 `…/entries.json?auth=…&limitToLast=500`이어서 400이 났고, 그 400 때문에 '규칙 거부'와 구분이 안 됐다 → 쿼리 없이 `entries` 전체를 받아 클라이언트에서 정렬·TOP 100 컷(`orderBy`·인덱스 불필요). ② **실시간 자동 반영** — 연결되면 8초마다 자동 새로고침(탭이 보일 때만) · 순위표를 열 때마다 즉시 새로고침 · 내 기록 등록 직후 새로고침 · 익명 idToken(1시간) 만료 시 자동 재발급 후 1회 재시도 · 연결되면 이 기기에만 있던 미동기화 기록도 자동 업로드. ③ **남은 관문은 Firebase 규칙 하나** — 현재 DB 규칙은 `richman_company_v1`만 열려 있고 `bzm_2jong_leaderboard` 노드 규칙이 없어, github.io에서 익명 로그인은 되지만(리퍼러 제한 통과) 읽기는 `401 Permission denied`가 난다. 규칙 변경은 Firebase 콘솔 로그인이 필요해 코드는 규칙이 열리는 순간 자동으로 켜지도록 준비해 두었다(아래 '온라인 순위표 활성화'의 최소 규칙). ④ **3인칭·탑뷰·1인칭 모두 핸들·앞포크·앞바퀴 회전각 = 물리 조향각 1:1** — v4.0~v4.6은 시각 회전이 `steer×0.92`로 8% 덜 꺾여 물리 회전(`ω = v/L·tan(steer)`)·HUD 조향 도(°)와 어긋났다(노멀 풀락 54.4° → 50.1° 표시, 하드 27.5° → 25.3° 표시). `WM.steerRatio 0.92→1.00`으로 통일하고 1인칭 카메라의 `+steer×0.16` 시선 꺾기도 제거해, 모든 시점에서 보이는 회전각 = 물리 조향각 = HUD 도(°)로 일치(헤드리스 실측 delta 0.0000 rad, 자동주행 5개 코스 100점·감점 0 회귀 통과). ⑤ **최신 iOS 사파리 설치 안내** — `페이지 메뉴(⋯)` → `공유` → `홈 화면에 추가` → `추가`(+ `웹 앱으로 열기`가 보이면 켜기, 안 보이면 `동작 편집`)를 예전 아이폰 `공유(□↑)` 안내와 함께 표기. 캐시 버스터 `?v=30`·SW 캐시 `bzm-2jong-v30`.
+>
 > **v4.6 (2026-12-30)** — **연속진로전환 라바콘 실제 배치 그대로 (3개 가로 묶음 검-주-검 · 좌우 지그재그) (?v=29)**: 전융제 님이 보내 주신 실제 시험장(금산자동차운전전문학원) 사진 그대로 세로 3단 겹침(v4.5)을 전면 교체 — ① **5개 지점 각각 가로 3개 묶음** — 좌: 검정 콘 · 중앙: 주황 콘 · 우: 검정 콘(콘마다 흰 반사띠 2줄), 세 콘을 바닥에서 가로로 잇는 **노란 연결바**(높이 0.06m, 묶음 전체 폭 1.02m)로 실제 장애물 게이트처럼(`makeSlalomConeGroup`·`makeTrafficCone`) ② **좌-우-좌-우-좌 지그재그 오프셋** — 1·3·5번째 묶음은 왼쪽(−0.50m), 2·4번째는 오른쪽(+0.50m)으로 치우침(코스 폭 3.0m의 양쪽 황색 실선 안쪽). 벽 쪽 여유 0.44m, 반대쪽 통과 틈 **1.44m** 확보, 코스 한가운데로 곧게 뚫으면 안쪽 검정 콘(중심에서 0.16m)에 반드시 닿는다 ③ **충돌 판정 1:1** — 각 지점은 3개 콘(좌/중/우) 중 어느 하나에 닿아도 `콘 접촉` −10점, 콘 한 개 접촉 반경 0.24m(받침 반폭 0.17m + 여유 0.07m) ④ **코스 경계** — 사진처럼 3.0m 코스 양옆으로 27m 내내 이어지는 10cm 황색 실선 추가(입구·출구 가로선 유지), 미니맵에도 콘 3개씩 표시 ⑤ **주행선 재설계** — 묶음 반대쪽 틈(0.01~1.45m)의 한가운데를 지나도록 진폭 0.75m(종전 1.15m), 진입(57.0→60.5m)·진출(78.5→82.25m)은 반주기 코사인으로 잇는 부드러운 궤적. 모드별 자동주행 slalom·full 100점·감점 0 회귀 통과 ⑥ **연속진로전환 지그재그 순서 판정** — 바이크 중심이 각 콘 묶음의 d 좌표를 지날 때 통과 측(오른쪽/왼쪽)을 기록해 **1번 오른쪽 → 2번 왼쪽 → 3번 오른쪽 → 4번 왼쪽 → 5번 오른쪽** 순서를 강제한다. 한쪽으로 직진하거나 건너뛰면 즉시 **`진로 미전환 (과제 미이행)` 경고** 후 **과제 미이행 실격**(결과 카드 `실격 — 진로 미전환 (과제 미이행)`, 감점 지도에 위반 콘 위치 핀) ⑦ **기준 점수(90점) 미만 즉시 종료 — 실제 시험장 규칙** — 점수가 80점 이하가 되는 순간 끝까지 진행하지 않고 그 자리에서 시험 종료(`불합격`), 결과 카드 `불합격` + `불합격입니다! 기준 점수 미만 — 그 자리에서 정지하고 하차하세요.` 안내(감점 지도는 종료 위치까지 그대로, `다시 연습`·`전체 시험 도전` 즉시 노출). 감점 1회(90점)까지는 계속 주행 가능 ⑧ 5개소 4.5m 간격·구간 27.0m·쿨다운·노멀/하드·시점·바이크는 기존 그대로. 캐시 버스터 `?v=29`·SW 캐시 `bzm-2jong-v29`.
 >
 > **v4.5 (2026-12-30)** — **연속진로전환 라바콘 3단 겹침 (?v=28)**: 전융제 님 피드백("라바콘 실제 시험장처럼 3개씩 해야지") 반영 — ① 연속진로전환 5개 지점의 라바콘을 1개 → **콘 3개를 세로로 겹쳐 쌓은 모양**으로 교체(`makeStackedCone`: 하단 사각 고무 받침 + 콘 높이 0.58m × 3단, 단마다 사각 받침 테두리와 흰 반사 띠가 차례로 보이고 전체 높이 약 1.31m로 높고 묵직하게) ② 중심선상 5개소·4.5m 간격·코스 폭 3.0m·길이 27.0m·콘 접촉 판정(반경 0.30m)·쿨다운·코스 순서·노멀/하드 모드·1인칭/체이스/탑뷰 시점은 기존 그대로. 캐시 버스터 `?v=28`·SW 캐시 `bzm-2jong-v28`.
@@ -91,7 +93,7 @@
 - **📱 앱 설치 안내**:
   - 시작 화면(`📱 앱 설치` 버튼) · 일시정지 메뉴(`📱 앱 설치`) → `? 사용법` 5번 카드로 바로 스크롤.
   - 안드로이드 크롬: `beforeinstallprompt` 를 잡으면 **`📲 앱 설치하기 (한 번에!)`** 원클릭 버튼 노출 + 수동 안내(⋮ → 홈 화면에 추가 / 앱 설치 → 설치).
-  - 아이폰 사파리: 아래 가운데 공유 버튼(□↑) → 홈 화면에 추가 → 추가.
+  - 아이폰 사파리: 최신 iOS는 주소창 왼쪽 **페이지 메뉴(⋯)** → 공유 → 홈 화면에 추가 → 추가(웹 앱으로 열기 켜기, 안 보이면 동작 편집). 예전 iOS는 아래 가운데 공유 버튼(□↑) → 홈 화면에 추가 → 추가.
   - 앱으로 실행 중(`display-mode: standalone/fullscreen` 또는 iOS `navigator.standalone`)이면 **"✅ 이미 앱으로 설치되어 실행 중이에요!"** 배너만 표시.
   - `manifest.webmanifest`·`sw.js`(캐시 `bzm-2jong-v22`, network-first)·`icon-192/512.png` 경로는 상대 경로 그대로 정상 동작.
 
@@ -114,23 +116,31 @@
   - 온라인 공유: 기존 Firebase 프로젝트의 **별도 노드 `bzm_2jong_leaderboard/entries`** 로 익명 인증 REST 읽기/쓰기를 시도하고, 규칙에서 막히면 조용히 로컬 모드로 동작합니다(다른 노드는 전혀 건드리지 않음).
 - **시험장 광고 현수막**: 펜스 14장·건물 외벽 3장·입간판 6개 — 우리 채널 7종(바즐모 · 새벽 레코드 · 러닝팝 · 리치맨 포켓몬 · 오늘의 AI 브리핑 · 같이가자 여행 · 광고·협찬 문의) + 제휴 모집 예시 3종(바이크 업체 · 라이더 맛집·카페 · 2종소형 면허학원·정비샵). 전부 캔버스 절차 텍스처(외부 이미지 0)
 
-## 목표: 온라인 순위표 활성화 (관리자 1단계)
+## 온라인 순위표 활성화 (관리자 1단계 — Firebase 콘솔)
 
-Firebase 콘솔 → Realtime Database → 규칙에 아래 노드를 **추가**하면(기존 `richman_company_v1` 규칙 유지) 순위표가 모든 기기에서 자동으로 공유됩니다.
+**현재 상태(?v=30 기준)**: 클라이언트 코드는 준비 완료. DB 규칙에 `bzm_2jong_leaderboard` 노드가 없어 로컬 모드로 동작한다.
+- 진단: `entries.json` 읽기 → 쿼리 없이 `401 Permission denied`(규칙 거부). v4.6까지의 `400`은 `limitToLast` without `orderBy` 때문이었고 코드에서 제거됨.
+- 익명 인증(`accounts:signUp`)은 github.io 리퍼러에서 정상 발급됨(API 키 HTTP 리퍼러 제한 통과). 규칙만 열리면 바로 연결된다.
+
+Firebase 콘솔 → Realtime Database → 규칙에서 **기존 `richman_company_v1` 규칙은 그대로 두고**, 같은 레벨(형제 노드)로 아래만 **추가**한다(절대 루트 `.read/.write`를 열지 말 것 — 사내 데이터가 노출된다):
 
 ```json
 "bzm_2jong_leaderboard": {
   "entries": {
-    ".read": "auth != null",
-    ".write": "auth != null && newData.exists() && !data.exists()",
-    ".indexOn": ["course", "score", "time"],
-    "$id": { ".validate": "newData.hasChildren(['nick','course','score','time','ts'])" }
+    ".read": true,
+    ".write": false,
+    "$id": {
+      ".write": "auth != null && !data.exists() && newData.exists()",
+      ".validate": "newData.hasChildren(['nick','course','difficulty','score','time','ts']) && newData.child('nick').isString() && newData.child('nick').val().length >= 1 && newData.child('nick').val().length <= 12 && newData.child('course').isString() && (newData.child('course').val() == 'full' || newData.child('course').val() == 'guljeol' || newData.child('course').val() == 'gokseon' || newData.child('course').val() == 'jopbeun' || newData.child('course').val() == 'slalom') && newData.child('difficulty').isString() && (newData.child('difficulty').val() == 'normal' || newData.child('difficulty').val() == 'hard') && newData.child('score').isNumber() && newData.child('score').val() >= 0 && newData.child('score').val() <= 100 && newData.child('time').isNumber() && newData.child('time').val() >= 2.5 && newData.child('time').val() <= 3600 && newData.child('ts').isNumber()"
+    }
   }
 }
 ```
 
-(익명 인증은 이미 허용되어 있음 — 2026-12-28 확인)
-
+- `.read: true` = 순위표는 누구나(로그인 없이) 읽기 공개. `.write`는 **새 기록 1건 추가만** 허용(익명 로그인 필요, 기존 기록 수정·삭제 불가) + 점수 0~100·시간 2.5~3600초·코스/난이도/닉네임 형식 검증.
+- `.read`를 `"auth != null"`로 두어도 클라이언트가 익명 로그인으로 자동 재시도해 동작한다(로그인 없이 보기는 불가).
+- `bzm_2jong_leaderboard` 외의 노드(`richman_company_v1` 등)는 클라이언트가 절대 읽거나 쓰지 않는다. DB 쿼리 파라미터를 쓰지 않으므로 `.indexOn`은 필요 없다.
+- 규칙 게시 후에는 앱을 새로고침만 하면 순위표 모달 아래 문구가 "🌐 온라인 순위표 연결됨 (실시간 자동 새로고침)"으로 바뀌고, 다른 기기 기록이 8초 안에 자동 반영된다.
 
 ## 물리 메모
 
@@ -147,7 +157,7 @@ Firebase 콘솔 → Realtime Database → 규칙에 아래 노드를 **추가**�
 index.html          # 화면(HUD·시작·일시정지·결과) + importmap
 css/style.css       # 밝은 낮 기능시험장 테마
 js/main.js          # UI·입력(터치/키보드·슬라이드 핸들바)·기록·공유·순위표·사용법 모달·PA 안내방송 UI
-js/leaderboard.js   # 닉네임 + 명예의 전당 TOP 100 (localStorage + Firebase REST 시도)
+js/leaderboard.js   # 닉네임 + 명예의 전당 TOP 100 (localStorage + Firebase RTDB REST: 읽기 공개·8초 폴링 실시간·미동기화 자동 업로드)
 js/game.js          # 3D 씬·고정 타임스텝 물리·판정·카메라·PMREM 환경맵
 js/course.js        # 코스 형상(규격 좌표)·판정 함수·추천 주행선
 js/entities.js      # 시험장 월드(건물·전광판·울타리·나무·콘·감독관·대기석·관리부스) · 아퀼라 300S 바이크+응시자 모델

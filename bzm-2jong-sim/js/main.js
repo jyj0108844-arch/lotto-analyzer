@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=29';
-import { Game } from './game.js?v=29';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=29';
-import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=29';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=29';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=29';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=29';
+import { SoundEngine } from './audio.js?v=30';
+import { Game } from './game.js?v=30';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=30';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=30';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=30';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=30';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=30';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -1001,7 +1001,7 @@ function openBoard(returnTo, tab) {
   if (tab && COURSE_TAB_NAME[tab]) boardTab = tab;
   renderBoard();
   setScreen('board');
-  lb.initRemote();
+  lb.initRemote(true);   // v4.7: 순위표를 열면 규칙 확인을 즉시 다시 시도하고, 연결돼 있으면 바로 새로고침
 }
 function closeBoard() {
   audio.uiClick();
@@ -1087,7 +1087,7 @@ function renderBoard() {
     myEl.classList.add('hidden');
   }
   const note = $('lb-note');
-  if (lb.remoteState === 'ok') note.textContent = '🌐 온라인 순위표 연결됨 — 모든 도전자의 기록이 함께 표시돼요. (점수 높은 순 → 같은 점수면 빠른 시간 순)';
+  if (lb.remoteState === 'ok') note.textContent = '🌐 온라인 순위표 연결됨 (실시간 자동 새로고침) — 모든 도전자의 기록이 함께 표시돼요. (점수 높은 순 → 같은 점수면 빠른 시간 순)';
   else if (lb.remoteState === 'checking') note.textContent = '온라인 순위표 확인 중… (지금은 이 기기 기록을 보여 주고 있어요)';
   else note.textContent = '지금은 이 기기에 저장된 순위예요 · 온라인 공유 순위표는 서버 규칙이 열리면 자동으로 켜져요. (정렬: 점수 높은 순 → 같은 점수면 빠른 시간 순)';
 }
@@ -1457,7 +1457,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=29 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=30 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
