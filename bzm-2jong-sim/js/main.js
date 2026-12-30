@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=34';
-import { Game } from './game.js?v=34';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=34';
-import { Leaderboard, LB_MAX, sanitizeNick, normDiff, kstWeekStart, kstWeekEnd, kstWeekLabel, kstWeekRange, kstMonthDay } from './leaderboard.js?v=34';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=34';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=34';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=34';
+import { SoundEngine } from './audio.js?v=35';
+import { Game } from './game.js?v=35';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=35';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff, kstWeekStart, kstWeekEnd, kstWeekLabel, kstWeekRange, kstMonthDay } from './leaderboard.js?v=35';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=35';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=35';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=35';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -256,8 +256,8 @@ function applyDifficulty(id, save = true) {
   const desc = $('diff-desc');
   if (desc) {
     desc.textContent = difficulty === 'hard'
-      ? '🔥 주행선 OFF · 실제 크루저 회전반경(전륜 27.5°) · 반클러치 흔들림 · 엄격 판정(유예 1.2초)'
-      : '🟢 하늘색 주행선으로 편하게 — 실제 시험장 규칙 그대로';
+      ? '🔥 주행선 OFF · 노멀과 같은 실제 바이크 조향(38°·크롤 35°) · 무거운 핸들·반클러치 흔들림 · 엄격 판정(유예 1.2초)'
+      : '🟢 하늘색 주행선으로 편하게 — 실제 바이크 조향(38°·크롤 35°) · 실제 시험장 규칙 그대로';
   }
   if (save) persistPref(DIFF_KEY, difficulty);
   updateHudDifficulty();
@@ -557,7 +557,7 @@ function onFrame(f) {
   const deg = Math.round((f.steer || 0) * 180 / Math.PI);
   if (deg !== lastFrame.deg) {
     lastFrame.deg = deg;
-    updateSteerDisplay(f.steer || 0, f.steerMax || 0.95, deg);
+    updateSteerDisplay(f.steer || 0, f.steerMax || 0.6632, deg);
   }
   // 출발 카운트다운
   const cdEl = $('hud-countdown');
@@ -1665,7 +1665,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=34 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=35 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {

@@ -1,9 +1,9 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=34';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=34';
-import { makeScoreboardDisplay } from './textures.js?v=34';
-import { getWeatherPreset } from './weather.js?v=34';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=35';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=35';
+import { makeScoreboardDisplay } from './textures.js?v=35';
+import { getWeatherPreset } from './weather.js?v=35';
 
 // v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
 //   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)
@@ -21,9 +21,11 @@ const QUALITY_CFG = {
   light: { dpr: 1, shadow: 512, rain: 380, lampLights: 2, mirrorEvery: 4 },
 };
 
-// v3.2: 최대 조향각 0.95rad(≈54°) — 1.43m 축거에서 저속 풀락(핸들 끝까지 + 차체 리임) 후륜 회전반경 ≈ 1.19m
-//   → 공식 굴절코스(폭 1m·안쪽 모퉁이 반경 1m)를 바깥쪽으로 붙어 진입해 한 번에 꺾어 빠져나올 수 있는 회전 여유.
-const MAX_STEER = 0.95;
+// v5.2: 최대 조향각 0.6632rad(38.0° = π×38/180) — 노멀·하드(실전) 공통 '실제 바이크 각도'.
+//   전융제 님 확정("사실 둘다 실제 각도 각이 나와야지 공평하지" → "똑같이해")으로 v3.2~v5.1의 0.95rad(54.4°)를 내렸다.
+//   1.43m 축거 기준 정지 후륜 회전반경 R≈1.83m · 반클러치 크롤(1.15m/s·35.1°) R≈2.03m
+//   → 공식 굴절코스(폭 1m·안쪽 모퉁이 반경 1m)를 바깥 노란선에 붙여 최대 타각으로 감아 빠져나가는 정석 라인.
+const MAX_STEER = 0.6632;
 const SPEED_FAST = 3.35;         // GO  (≈ 12 km/h)
 const SPEED_MID = 1.9;           // GO + CLUTCH
 const SPEED_CRAWL = 1.15;        // CLUTCH만 (≈ 4 km/h)
@@ -34,25 +36,26 @@ const FIXED_DT = 1 / 120;
 // ---- v2 조향 곡선 (점진적·부드러운 핸들) ----
 // 작게 누르면(각도 작을 때) 아주 천천히, 깊게 누를수록 각속도가 붙는 ease-in 곡선.
 // 각속도(rad/s) = MIN + (MAX-MIN) * (|조향각|/MAX_STEER)^EXP
-// v5.1 (?v=34): 버튼·슬라이드·키보드가 **같은 각속도 곡선 하나**를 쓴다.
+// v5.1 (?v=35): 버튼·슬라이드·키보드가 **같은 각속도 곡선 하나**를 쓴다.
 //   v2~v5.0은 슬라이드만 STEER_SLIDE(0.90→3.40·지수 1.15)를 따로 써서 버튼(0.50→3.20·지수 1.30)보다 약 1.8~1.9배 빨랐다
 //   — 같은 0.5초에 버튼 22.8° vs 슬라이드 47.5°, 풀락 0.77초 vs 0.54초 — 입력 방식에 따라 핸들 꺾이는 각도가 달랐다.
-const STEER_TURN_MIN = 0.50, STEER_TURN_MAX = 3.20, STEER_TURN_EXP = 1.30;     // ◀▶ 버튼 · ↔ 슬라이드 · 키보드 공통: 풀락까지 약 0.77초
+const STEER_TURN_MIN = 0.50, STEER_TURN_MAX = 3.20, STEER_TURN_EXP = 1.30;     // ◀▶ 버튼 · ↔ 슬라이드 · 키보드 공통: 풀락(38°)까지 약 0.53초
 const STEER_RETURN_MIN = 0.75, STEER_RETURN_MAX = 3.00, STEER_RETURN_EXP = 1.10; // 손을 떼면 부드럽게 셀프 센터링(약 0.55초)
 
-// ---- v4.3 하드(실전) 모드 물리 → v4.4 실전 크루저 체감 ----
+// ---- v4.3 하드(실전) 모드 물리 → v4.4 실전 크루저 체감 → v5.2 조향각 통일 ----
 //   · 무게감·관성: 실제 180kg대 크루저/아퀼라 300 느낌 — 핸들 반응·복귀를 느리게, 가속·감속을 둔중하게
-//   · v4.4 최대 조향각 현실화: 아퀼라 300S(축거 1.425m) 정도의 실제 크루저는 전륜 최대 타각이 크지 않아
-//     저속 최소회전반경이 2.7~3.0m — 하드(실전)는 maxSteer 0.48rad(27.5°, 정지 R≈2.75m / 반클러치 크롤 R≈3.0m)로 제한한다.
-//     → 1m 굴절코스는 '바깥 노란선 직전까지 붙여 들어가 최대 타각으로 감아 도는' 정석 라인만 통과(가운데 진입은 검지선 접촉)
+//   · v5.2 조향각 통일: 노멀·하드 모두 실제 바이크 각도 maxSteer 0.6632rad(38.0° = π×38/180) — 정지 R≈1.83m / 반클러치 크롤(1.15m/s·35.1°) R≈2.03m.
+//     (v4.4~v5.1 하드 27.5°는 전융제 님 피드백 "핸들각도가 너무작아" → 확정 "사실 둘다 실제 각도 각이 나와야지 공평하지"·"똑같이해"로 노멀·하드 동일 38°)
+//     노멀/하드 차이는 균형·무게감·조향 속도(steerScale·returnScale)·감점 유예로만 낸다.
+//     → 1m 굴절코스는 '바깥 노란선 직전까지 붙여 들어가 최대 타각으로 감아 도는' 정석 라인으로 통과(가운데 진입은 검지선 접촉)
 //   · 저속 균형: 반클러치 없이 저속이거나 너무 느리게(2.2 km/h 미만) 오래 기어가면 롤이 쌓여 발 착지,
 //     0.5초 이상 멈춰 서면 발 착지(-10점). 최대 타각으로 감아 도는 것 자체는 감점하지 않는다(실전 굴절의 필수 동작).
 //   · 반클러치 손맛: 저속 엔진 토크 서지(속도 잔떨림) + 핸들 좌우 미세 흔들림(가로 속도) + 시각 롤
 //   · 약한 측풍: 굴절·좁은길·연속진로전환에서 아주 약한 랜덤 가로 바람
 //   · 판정: PENALTY_GRACE_HARD(1.2s), 검지선 여유는 실제 타이어 반폭 그대로(노멀과 동일한 정직한 판정)
 const HARD = {
-  maxSteer: 0.48,          // v4.4: 하드(실전) 최대 조향각 rad(27.5°) — 실제 크루저 최소회전반경(정지 R≈2.75m · 크롤 R≈3.0m)
-  steerScale: 0.58,        // 조향 각속도 배율 (풀락 약 0.9초)
+  maxSteer: 0.6632,        // v5.2: 노멀(MAX_STEER)과 동일 38.0° = π×38/180 — 정지 R≈1.83m · 반클러치 크롤(1.15m/s, 35.1°) R≈2.03m
+  steerScale: 0.58,        // 조향 각속도 배율 (풀락 약 0.91초)
   returnScale: 0.60,       // 셀프 센터링 배율
   accelScale: 0.62,        // 가속 둔중
   decelScale: 0.55,        // 감속·엔진브레이크 둔중 (미리 브레이크)
@@ -754,7 +757,7 @@ export class Game {
 
     // 조향 (v2: 점진적 ease-in 곡선 + 부드러운 셀프 센터링)
     const speedK = clamp(b.v / SPEED_FAST, 0, 1);
-    // v4.4: 하드(실전)는 실제 크루저 최대 타각(HARD.maxSteer) — 노멀은 기존 MAX_STEER 그대로
+    // v5.2: 노멀·하드 모두 실제 바이크 각도 38°(MAX_STEER = HARD.maxSteer = 0.6632) — 하드는 같은 각도에서 균형·무게감·조향 속도로만 어렵다
     const steerLimit = hard ? HARD.maxSteer : MAX_STEER;
     const maxSteer = steerLimit * (1 - 0.22 * speedK);
     const slideMode = this.steerMode === 'slide';

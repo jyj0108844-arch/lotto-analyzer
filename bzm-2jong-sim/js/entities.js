@@ -1,14 +1,14 @@
 // 3D 월드(기능시험장 v4 — 날씨 4종·환경맵·비·가로등) + 아퀼라 300S/네이키드/클래식 모터사이클 + 응시자 + 시험감독관/대기석
 import * as THREE from 'three';
-import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines, SL_CONE_LOCAL, SL_GROUP_HALF } from './course.js?v=34';
+import { COURSES, ORDER, YARD, GUIDE_POINTS, courseBoundaryLines, SL_CONE_LOCAL, SL_GROUP_HALF } from './course.js?v=35';
 import {
   makeAsphaltTextures, makeGrassTexture, makeConcreteTexture, makeBuildingTexture, makeBuildingSideTexture,
   makeLabelTexture, makeChainLinkTexture, makeVestBackTexture, makeVestFrontTexture, makeTankDecalTexture,
   makeMirrorTexture, makePlateTexture, makeCloudTexture, makeBannerTexture, makeAdBannerTexture,
   makeYellowPaintTextures, makeGrateTexture, makeApartmentTextures, makeLampGlowTexture, makePuddleAlphaTexture,
   makePinSpriteTexture, makeBeigeTileTexture, makeTireSidewallTexture, buildingWindowRects, KFONT,
-} from './textures.js?v=34';
-import { getWeatherPreset } from './weather.js?v=34';
+} from './textures.js?v=35';
+import { getWeatherPreset } from './weather.js?v=35';
 
 // ---------- v2: 시험장 광고 현수막 10종 (우리 채널 홍보 + 제휴 예시) ----------
 const AD_BANNERS = [
