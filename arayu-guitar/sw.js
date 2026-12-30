@@ -1,6 +1,6 @@
 /* 아라유 기타 선생 - 서비스 워커 (오프라인 캐시 · 상대 경로 ./ 기준: 하위 폴더 배포에서도 동작) */
-/* v5: 16:9 가로 영상 모드 + 통기타 위 2D 양손 애니메이션 (js/video_mode.js) 추가 */
-const CACHE = 'arayu-v5';
+/* v6: 기본 Firebase RTDB 주소(arayu_guitar_v1) 자동 입력 + 안내 문구 정리 */
+const CACHE = 'arayu-v6';
 const ASSETS = [
   './',
   './index.html',

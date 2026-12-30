@@ -1,5 +1,6 @@
-/* 아라유 기타 선생 v4 — 가족 방 코드 자동 동기화 (Firebase RTDB REST · 선택 기능)
+/* 아라유 기타 선생 v6 — 가족 방 코드 자동 동기화 (Firebase RTDB REST · 선택 기능)
  * · 방 코드(영문·숫자 6~12자) + Firebase RTDB 주소만 localStorage에 저장해요. (토큰·시크릿·DB키 하드코딩 없음)
+ * · RTDB 주소가 비어 있으면 기본값(DEFAULT_URL = arayu_guitar_v1)을 써요. 방 코드는 기본값 없이 사용자가 직접 넣어요.
  * · 주고받는 것: 코드 타임라인 · BPM · 키 · 제목 · 설정만.  음원(audioBlob / MP3)은 절대 올리지 않아요!
  * · 병합 규칙: updatedAt이 더 최신인 쪽이 이겨요.
  */
@@ -8,6 +9,8 @@
   var Ara = root.Ara = root.Ara || {};
   var LIB = Ara.Library;
   var CFG_KEY = 'arayu_sync_cfg', LAST_KEY = 'arayu_sync_last';
+  /* v6: 기본 Firebase RTDB 주소 (arayu_guitar_v1 · 방 코드는 기본값 없음) */
+  var DEFAULT_URL = 'https://richman-company-board-default-rtdb.asia-southeast1.firebasedatabase.app/arayu_guitar_v1';
   var syncBusy = null;
 
   function makeErr(msg, friendly) { var e = new Error(msg); e.friendly = friendly !== false; return e; }
@@ -21,17 +24,16 @@
     return { ok: true, room: room };
   }
   function validateUrl(url) {
-    url = trimSlash(url);
-    if (!url) return { ok: false, error: 'Firebase RTDB 주소를 넣어 주세요. (예: https://내주소.firebaseio.com)' };
-    if (url.length > 300 || !HTTPS_URL.test(url)) return { ok: false, error: '주소는 https:// 로 시작하는 Firebase RTDB 주소여야 해요. (예: https://arayu-family.firebaseio.com)' };
+    url = trimSlash(url) || DEFAULT_URL; /* v6: 비어 있으면 기본 주소 */
+    if (url.length > 300 || !HTTPS_URL.test(url)) return { ok: false, error: '주소는 https:// 로 시작하는 Firebase RTDB 주소여야 해요.' };
     return { ok: true, url: url };
   }
 
   function getConfig() {
     try {
       var o = JSON.parse(root.localStorage.getItem(CFG_KEY) || 'null') || {};
-      return { room: String(o.room || ''), url: String(o.url || '') };
-    } catch (e) { return { room: '', url: '' }; }
+      return { room: String(o.room || ''), url: String(o.url || DEFAULT_URL) };
+    } catch (e) { return { room: '', url: DEFAULT_URL }; }
   }
   function setConfig(room, url) {
     var vr = validateRoom(room); if (!vr.ok) return vr;
@@ -100,7 +102,7 @@
     }).then(function (res) {
       clearTimeout(timer);
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) throw makeErr('가족 방에 들어갈 권한이 없어요. Firebase 콘솔 > Realtime Database > 규칙에서 /rooms 읽기·쓰기를 허용해 주세요.', true);
+        if (res.status === 401 || res.status === 403) throw makeErr('가족 방에 들어갈 권한이 없어요. Firebase 규칙의 arayu_guitar_v1 > rooms 읽기·쓰기가 허용되어 있는지, 방 코드가 영문·숫자 6~12자인지 확인해 주세요.', true);
         throw makeErr('가족 방 응답 오류 (' + res.status + ')', true);
       }
       return res.text();
@@ -193,7 +195,7 @@
   }
 
   Ara.Sync = {
-    CFG_KEY: CFG_KEY, LAST_KEY: LAST_KEY,
+    CFG_KEY: CFG_KEY, LAST_KEY: LAST_KEY, DEFAULT_URL: DEFAULT_URL,
     validateRoom: validateRoom, validateUrl: validateUrl,
     getConfig: getConfig, setConfig: setConfig, isConfigured: isConfigured,
     getLastSync: getLastSync, setLastSync: setLastSync,

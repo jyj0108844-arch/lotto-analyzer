@@ -1167,15 +1167,15 @@
 
   /* ---------- v4: 가족 방 코드 자동 동기화 (코드·설정만, 음원 X) ---------- */
   function loadSyncForm() {
-    var cfg = SY.getConfig();
+    var cfg = SY.getConfig(); /* v6: url이 비어 있으면 SY.getConfig()가 기본 주소(arayu_guitar_v1)를 돌려줘요 */
     if ($('syncRoom')) $('syncRoom').value = cfg.room || '';
-    if ($('syncUrl')) $('syncUrl').value = cfg.url || '';
+    if ($('syncUrl')) $('syncUrl').value = cfg.url || SY.DEFAULT_URL || '';
     updateSyncHint();
   }
   function updateSyncHint() {
     var el = $('syncState'); if (!el) return;
     var cfg = SY.getConfig();
-    if (!SY.isConfigured()) { el.textContent = '아직 설정 전이에요. 방 코드와 주소를 넣으면 저절로 동기화돼요.'; el.classList.remove('err'); return; }
+    if (!SY.isConfigured()) { el.textContent = '아직 설정 전이에요. 방 코드를 넣으면 저절로 동기화돼요.'; el.classList.remove('err'); return; }
     var last = SY.getLastSync();
     el.textContent = '가족 방 「' + cfg.room + '」 연결됨' + (last ? ' · 마지막 동기화 ' + fmtSaved(last) : '');
     el.classList.remove('err');
