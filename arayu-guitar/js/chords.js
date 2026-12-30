@@ -257,21 +257,58 @@
     };
   }
 
-  /* ---------- 스트럼 ---------- */
+  /* ---------- 스트럼 / 주법(스트로크 · 쉬운 주법 · 아르페지오) ---------- */
   function expandStrum(p) {
     p = String(p || 'DDUUDU').toUpperCase().replace(/[^DU\-]/g, '');
     if (!p || p === 'DDUUDU') return 'D-DU-UDU';
     return p;
   }
-  function strumEvents(chords, bpm) {
+  /* 아라유 v3: 주법별 스트로크 패턴. strum=곡의 원곡 패턴, easy4=∏∏∏∏(4분), easy8=∏V∏V∏V∏V(8분), basic=∏∏V∏(4분) */
+  var STYLE_PATTERN = { easy4: 'DDDD', easy8: 'DUDUDUDU', basic: 'DDUD' };
+  function strumPattern(chord, style) {
+    if (style && STYLE_PATTERN[style]) return STYLE_PATTERN[style];
+    return expandStrum(chord && chord.strum);
+  }
+  function strumEvents(chords, bpm, style) {
     var bar = 240 / (bpm || 90), ev = [];
     chords.forEach(function (c, i) {
-      var pat = expandStrum(c.strum), n = pat.length, slot = bar / n, end = c.time + c.duration;
-      for (var k = 0; ; k++) {
+      var pat = strumPattern(c, style), n = pat.length, slot = bar / n;
+      var nSlots = Math.max(1, Math.round(c.duration / slot)); /* 반올림 오차로 코드 끝에 슬롯이 하나 더 생기지 않게 */
+      for (var k = 0; k < nSlots; k++) {
         var t = c.time + k * slot;
-        if (t >= end - 1e-6) break;
         var ch = pat.charAt(k % n);
-        if (ch !== '-') ev.push({ t: t, kind: ch, seg: i, first: k === 0, onBeat: (k % n) === 0 });
+        if (ch !== '-') ev.push({ t: t, kind: ch, seg: i, first: k === 0, onBeat: (k % n) === 0, slotInBar: k % n, slotN: n });
+      }
+    });
+    return ev;
+  }
+  /* 아르페지오(8분음표): 근음(6/5/4번줄) → 3번줄 → 2번줄 → 3번줄 → 1번줄 → 3번줄 → 2번줄 → 3번줄 */
+  /* 줄 번호 인덱스: 0=6번줄 … 5=1번줄 (TAB 맨 위가 1번줄) */
+  function arpPattern(entry) {
+    if (!entry || !entry.frets) return null;
+    var fr = entry.frets, bass = -1, i;
+    for (i = 0; i < 6; i++) if (fr[i] >= 0) { bass = i; break; }
+    if (bass < 0) return null;
+    function nearest(idx) {
+      if (fr[idx] >= 0) return idx;
+      for (var d = 1; d <= 3; d++) {
+        if (idx - d >= 2 && fr[idx - d] >= 0) return idx - d;
+        if (idx + d <= 5 && fr[idx + d] >= 0) return idx + d;
+      }
+      return bass;
+    }
+    var order = [bass, nearest(3), nearest(4), nearest(3), nearest(5), nearest(3), nearest(4), nearest(3)];
+    return order.map(function (s) { return { str: s, fret: fr[s] }; });
+  }
+  function arpEvents(segs, bpm) {
+    var bar = 240 / (bpm || 90), ev = [];
+    segs.forEach(function (sg, i) {
+      var pat = arpPattern(sg.entry); if (!pat) return;
+      var slot = bar / 8, nSlots = Math.max(1, Math.round(sg.d / slot));
+      for (var k = 0; k < nSlots; k++) {
+        var t = sg.t + k * slot;
+        var n0 = pat[k % 8];
+        ev.push({ t: t, kind: 'D', arp: true, str: n0.str, fret: n0.fret, seg: i, first: k === 0, onBeat: (k % 8) % 2 === 0, slotInBar: k % 8, slotN: 8 });
       }
     });
     return ev;
@@ -282,7 +319,8 @@
     parseChord: parseChord, transpose: transpose, respell: respell, keyPrefersSharp: keyPrefersSharp, canonical: canonical, chordName: chordName,
     getChord: getChord, allNames: allNames, list: LIST, count: LIST.length, midiNotes: midiNotes, pitchClasses: pitchClasses,
     barreWeight: barreWeight, chordCost: chordCost, recommendCapo: recommendCapo, capoMessage: capoMessage,
-    difficulty: difficulty, expandStrum: expandStrum, strumEvents: strumEvents, LEVEL_TEXT: LEVEL_TEXT, mod12: mod12
+    difficulty: difficulty, expandStrum: expandStrum, strumPattern: strumPattern, strumEvents: strumEvents,
+    arpPattern: arpPattern, arpEvents: arpEvents, STYLE_PATTERN: STYLE_PATTERN, LEVEL_TEXT: LEVEL_TEXT, mod12: mod12
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Ara;
 })(typeof self !== 'undefined' ? self : globalThis);

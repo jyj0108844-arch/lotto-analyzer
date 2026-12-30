@@ -110,8 +110,9 @@ svg .dsn { font-size: 12px; font-family: var(--font); }
 .capo-badge { background: var(--neon); color: #1b1208; font-weight: 900; font-size: 26px; padding: 6px 12px; border-radius: 12px; border: 3px solid #fff9a0; box-shadow: 0 0 18px rgba(255, 230, 0, .55); letter-spacing: .5px; white-space: nowrap; }
 .capo-badge.zero { background: #fff; border-color: #ddd; box-shadow: 0 0 12px rgba(255,255,255,.3); }
 .tab-label { margin-top: auto; margin-bottom: 52px; font-weight: 900; color: #fff; font-size: 22px; line-height: 1; writing-mode: horizontal-tb; opacity: .85; text-align: center; letter-spacing: 3px; }
-#tabCanvas { flex: 1 1 auto; min-width: 0; height: auto; min-height: 262px; align-self: stretch; display: block; cursor: pointer; touch-action: pan-y; background: linear-gradient(180deg, rgba(0,0,0,.25), rgba(0,0,0,.45)); }
-.tab-tools { position: absolute; right: 8px; bottom: 6px; display: flex; gap: 6px; z-index: 3; }
+#tabCanvas { flex: 1 1 auto; min-width: 0; height: 262px; min-height: 262px; align-self: stretch; display: block; cursor: pointer; touch-action: pan-y; background: linear-gradient(180deg, rgba(0,0,0,.25), rgba(0,0,0,.45)); }
+/* v3: 줌 버튼을 타브 왼쪽 여백(TAB 글자 아래)으로 옮겨 타브 위 ∏/V·숫자를 가리지 않게 */
+.tab-tools { position: absolute; left: 0; width: 118px; bottom: 6px; top: auto; right: auto; display: flex; gap: 6px; z-index: 3; justify-content: center; }
 .tab-tools .btn { min-width: 44px; opacity: .85; }
 
 /* 코드 카드 */
@@ -134,10 +135,20 @@ svg .dsn { font-size: 12px; font-family: var(--font); }
 .capo-msg { color: #fff6b0; font-weight: 700; font-size: 15px; }
 .capo-line { color: var(--muted); font-size: 14px; }
 .capo-line:empty { display: none; }
+/* v3: 주법 토글 · 쉬운 주법 프리셋 · 타브 옆 주법 배지 */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.style.on, .preset.on { background: var(--neon); color: #1b1208; border-color: #fff9a0; }
+.r4 .lbl { white-space: nowrap; }
+.style-badge { margin-top: 8px; max-width: 100%; background: rgba(0,0,0,.55); border: 2px solid var(--neon); color: var(--neon); font-weight: 800; font-size: 13px; border-radius: 10px; padding: 3px 8px; white-space: nowrap; text-align: center; letter-spacing: -.3px; }
+.style-badge.easy { border-color: var(--good); color: var(--good); }
+.style-badge.arp { border-color: var(--cyan); color: var(--cyan); }
 
 /* 편집 */
 .edit { margin: 0 max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); padding: 10px 14px; }
 .edit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 8px; }
+.edit-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; }
+.edit-presets .hint { margin-left: 4px; }
+.edit-presets .hint b { color: var(--neon); }
 .edit-table-wrap { max-height: 280px; overflow: auto; }
 .edit-table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .edit-table th, .edit-table td { padding: 4px 8px; border-bottom: 1px solid rgba(255,255,255,.1); text-align: left; }
@@ -215,8 +226,8 @@ svg .dsn { font-size: 12px; font-family: var(--font); }
   .fret-foot .legend { font-size: 12px; }
   .fret-foot .next-hint { font-size: 13px; }
   .fret-foot .btn.small { min-height: 44px; }
-  .tab-panel { min-height: 0; }
-  #tabCanvas { min-height: 0; }
+  .tab-panel { min-height: 262px; }
+  #tabCanvas { min-height: 262px; }
   .chord-panel { align-items: stretch; gap: 8px; padding: 8px; }
   .card { max-width: none; padding: 4px 4px 6px; border-radius: 18px; }
   .cname { font-size: 30px; }
@@ -257,7 +268,9 @@ svg .dsn { font-size: 12px; font-family: var(--font); }
   .fret-foot .next-hint { margin-left: 0; }
   .tab-gutter { flex-basis: 84px; padding: 8px 4px; }
   .capo-badge { font-size: 19px; padding: 4px 6px; border-width: 2px; }
+  .style-badge { font-size: 11px; padding: 2px 4px; border-width: 2px; margin-top: 6px; }
   .tab-label { font-size: 16px; margin-bottom: 40px; }
+  .r4 .grp .btn.q { flex: 1 1 auto; min-width: 0; font-size: 13px; padding: 6px 6px; white-space: nowrap; }
   #tabCanvas { height: 262px; }
   .controls .r1 input[type=range] { height: 48px; }
   .controls .r1 { flex-wrap: wrap; }
@@ -285,4 +298,8 @@ svg .dsn { font-size: 12px; font-family: var(--font); }
 
 
 
-@media (max-width: 720px) { .tab-tools { top: 28px; bottom: auto; } }
+@media (max-width: 720px) {
+  .tab-tools { left: 0; width: 84px; bottom: 4px; top: auto; flex-direction: column; align-items: center; gap: 4px; }
+  .tab-tools .btn { min-width: 44px; min-height: 48px; padding: 0; font-size: 18px; }
+  .tab-label { margin-bottom: 106px; }
+}

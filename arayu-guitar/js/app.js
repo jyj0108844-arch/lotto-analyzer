@@ -7,7 +7,7 @@
   var isFile = location.protocol === 'file:';
 
   var S = {
-    song: null, kind: 'none', shift: 0, capo: 0, easy: true, flip: false, autoCapo: false,
+    song: null, kind: 'none', shift: 0, capo: 0, easy: true, flip: false, autoCapo: false, style: 'strum',
     loopA: null, loopB: null, loopOn: false, segs: [], events: [], diff: null, rec: null,
     curIdx: -1, zoom: 1, demoIdx: -1, selRow: -1, drag: null, ended: false
   };
@@ -66,7 +66,7 @@
       var sound = C.respell(C.transpose(c.chord, S.shift), soundSharp), shape = C.respell(C.canonical(C.transpose(c.chord, S.shift - S.capo)), shapeSharp);
       return { i: i, t: c.time, d: c.duration, orig: c.chord, sound: sound, shape: shape, entry: C.getChord(shape, S.easy), strum: c.strum };
     });
-    S.events = C.strumEvents(song.chords, song.bpm);
+    S.events = S.style === 'arp' ? C.arpEvents(S.segs, song.bpm) : C.strumEvents(song.chords, song.bpm, S.style);
     S.diff = C.difficulty(song.chords, S.shift, S.capo, S.easy);
     G.setNotes(S.events, S.segs);
     S.curIdx = -1;
@@ -102,7 +102,38 @@
     $('capoMsg').textContent = msg;
     $('capoNote').textContent = S.capo > 0 ? ('📍 카포를 ' + S.capo + '프렛에 끼운 상태예요. 화면의 코드 이름과 모양은 카포 기준이고, 실제로 나는 소리 코드는 코드표에 작게 써 있어요.') : '';
     $('btnFlip').textContent = S.flip ? '↕ 지판 뒤집기 (뒤집힘)' : '↕ 지판 뒤집기';
+    updateStyleUI();
     renderFret(); renderCards(); updateAB();
+  }
+
+  /* ---------- 주법(스트로크 · 쉬운 주법 · 아르페지오) ---------- */
+  var STYLES = {
+    strum: { badge: '스트로크', desc: '원곡 스트로크 · 코드마다 자기 패턴', toast: '🎸 원곡 스트로크로 쳐요' },
+    basic: { badge: '기본 ∏∏V∏', desc: '기본 ∏∏V∏ · 쉬운 기본 스트로크 (∏ ∏ V ∏)', toast: '∏∏V∏ 쉬운 기본 주법으로 바꿨어요' },
+    easy8: { badge: '8다운업', desc: '8다운업 · 8분음표로 아래·위 번갈아 (∏ V ∏ V ∏ V ∏ V)', toast: '∏V 8다운업 주법으로 바꿨어요' },
+    easy4: { badge: '4다운', desc: '쉬운 4다운 · 한 박에 한 번 아래로만 (∏ ∏ ∏ ∏)', toast: '∏∏∏∏ 쉬운 4다운 주법으로 바꿨어요' },
+    arp: { badge: '아르페지오', desc: '아르페지오 · 한 줄씩 뜯기 (8분음표)', toast: '🎶 아르페지오 주법 — 한 줄씩 뜯어요' }
+  };
+  function updateStyleUI() {
+    var st = S.style, segOn = st === 'strum' || st === 'basic' || st === 'easy8';
+    document.querySelectorAll('#styleSeg .style').forEach(function (b) {
+      var v = b.dataset.style;
+      var on = (v === 'strum' && segOn) || (v === 'easy4' && st === 'easy4') || (v === 'arp' && st === 'arp');
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.preset').forEach(function (b) {
+      var on = b.dataset.style === st;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var badge = $('styleBadge');
+    if (badge) { badge.textContent = STYLES[st].badge; badge.className = 'style-badge' + (st === 'arp' ? ' arp' : (st === 'strum' ? '' : ' easy')); }
+    var note = $('styleNote'); if (note) note.textContent = STYLES[st].desc;
+  }
+  function setStyle(st, quiet) {
+    if (!STYLES[st]) st = 'strum';
+    S.style = st;
+    if (S.song) rebuild(); else updateStyleUI();
+    if (!quiet) toast(STYLES[st].toast);
   }
 
   /* ---------- 지판 SVG ---------- */
@@ -187,34 +218,43 @@
     $('nextHint').textContent = nx ? ('다음: ' + nx.shape + ' (반투명 점선)') : '마지막 코드예요';
   }
 
-  /* ---------- 코드 다이어그램 ---------- */
+  /* ---------- 코드 다이어그램 (v3: 바레는 둥근 막대(필), X·O 깔끔, 다음 코드는 회색 반투명) ---------- */
   function diagramSVG(e, kind) {
-    if (!e) return '<svg viewBox="0 0 180 225"><text x="90" y="120" text-anchor="middle" font-size="60" fill="#999">?</text></svg>';
-    var x0 = 36, sx = 21.6, y0 = 60, sy = 30, ink = kind === 'next' ? '#f1ece6' : '#17110b', strc = kind === 'next' ? 'rgba(255,255,255,.55)' : '#6b5a49';
-    var s = ['<svg viewBox="0 0 180 228" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + esc(e.name) + ' 코드표">'];
-    var base = e.base;
-    for (var r = 0; r <= 5; r++) s.push('<line x1="' + x0 + '" y1="' + (y0 + r * sy) + '" x2="' + (x0 + 5 * sx) + '" y2="' + (y0 + r * sy) + '" stroke="' + strc + '" stroke-width="' + (r === 0 && base === 1 ? 6 : 2) + '"/>');
-    for (var i = 0; i < 6; i++) s.push('<line x1="' + (x0 + i * sx) + '" y1="' + y0 + '" x2="' + (x0 + i * sx) + '" y2="' + (y0 + 5 * sy) + '" stroke="' + strc + '" stroke-width="' + (1.4 + (5 - i) * 0.25) + '"/>');
-    if (base > 1) s.push('<text x="' + (x0 - 12) + '" y="' + (y0 + sy * 0.5 + 6) + '" text-anchor="end" class="dfr" fill="' + ink + '">' + base + '</text>');
-    var bar = e.barre;
+    if (!e) return '<svg viewBox="0 0 180 232"><text x="90" y="120" text-anchor="middle" font-size="60" fill="#999">?</text></svg>';
+    var isNext = kind === 'next';
+    var x0 = 36, sx = 21.6, y0 = 58, sy = 30;
+    var ink = isNext ? 'rgba(255,255,255,.88)' : '#17110b', strc = isNext ? 'rgba(255,255,255,.40)' : '#6b5a49';
+    var s = ['<svg viewBox="0 0 180 232" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + esc(e.name) + ' 코드표">'];
+    var base = e.base, bar = e.barre, i;
+    /* 프렛 선 6줄(맨 위 = 너트) */
+    for (var r = 0; r <= 5; r++) {
+      var isNut = (r === 0 && base === 1);
+      s.push('<line x1="' + x0 + '" y1="' + (y0 + r * sy) + '" x2="' + (x0 + 5 * sx) + '" y2="' + (y0 + r * sy) + '" stroke="' + (isNut ? ink : strc) + '" stroke-width="' + (isNut ? 6.5 : 2) + '" stroke-linecap="round"/>');
+    }
+    for (i = 0; i < 6; i++) s.push('<line x1="' + (x0 + i * sx) + '" y1="' + y0 + '" x2="' + (x0 + i * sx) + '" y2="' + (y0 + 5 * sy) + '" stroke="' + strc + '" stroke-width="' + (1.4 + (5 - i) * 0.25) + '"/>');
+    if (base > 1) s.push('<text x="' + (x0 - 14) + '" y="' + (y0 + sy * 0.5 + 7) + '" text-anchor="end" class="dfr" fill="' + ink + '">' + base + 'fr</text>');
+    /* 바레: 둥근 막대(필) */
     if (bar) {
       var row = bar.fret - base, yy = y0 + (row + 0.5) * sy;
-      s.push('<rect x="' + (x0 + bar.i0 * sx - 10) + '" y="' + (yy - 10) + '" width="' + ((bar.i1 - bar.i0) * sx + 20) + '" height="20" rx="10" fill="' + (kind === 'next' ? 'rgba(255,255,255,.85)' : FC[1]) + '" stroke="' + (kind === 'next' ? '#555' : '#17110b') + '" stroke-width="2"/>');
+      var bx0 = x0 + bar.i0 * sx - 11, bx1 = x0 + bar.i1 * sx + 11;
+      s.push('<rect x="' + bx0 + '" y="' + (yy - 11) + '" width="' + (bx1 - bx0) + '" height="22" rx="11" fill="' + (isNext ? 'rgba(235,232,228,.42)' : FC[1]) + '" stroke="' + (isNext ? 'rgba(255,255,255,.55)' : '#17110b') + '" stroke-width="1.8"/>');
     }
     for (i = 0; i < 6; i++) {
       var f = e.frets[i], cx = x0 + i * sx;
-      if (f < 0) s.push('<text x="' + cx + '" y="' + (y0 - 14) + '" text-anchor="middle" class="dxo" fill="' + ink + '">X</text>');
-      else if (f === 0) s.push('<circle cx="' + cx + '" cy="' + (y0 - 20) + '" r="7" fill="none" stroke="' + ink + '" stroke-width="3"/>');
-      else {
+      if (f < 0) {
+        s.push('<path d="M' + (cx - 6) + ' ' + (y0 - 22) + 'L' + (cx + 6) + ' ' + (y0 - 10) + 'M' + (cx + 6) + ' ' + (y0 - 22) + 'L' + (cx - 6) + ' ' + (y0 - 10) + '" stroke="' + ink + '" stroke-width="2.8" stroke-linecap="round" fill="none"/>');
+      } else if (f === 0) {
+        s.push('<circle cx="' + cx + '" cy="' + (y0 - 16) + '" r="7" fill="none" stroke="' + ink + '" stroke-width="2.8"/>');
+      } else {
         var inBar = bar && f === bar.fret && i >= bar.i0 && i <= bar.i1;
         var cy = y0 + (f - base + 0.5) * sy, fg = e.fingers[i] || 1;
-        if (inBar) { if (i === bar.i0) s.push('<text x="' + cx + '" y="' + (cy + 6) + '" text-anchor="middle" class="dmk" fill="#17110b">1</text>'); continue; }
-        s.push('<circle cx="' + cx + '" cy="' + cy + '" r="10.5" fill="' + (kind === 'next' ? '#e9e4de' : FC[fg]) + '" stroke="' + (kind === 'next' ? '#555' : '#17110b') + '" stroke-width="2.2"/>');
-        s.push('<text x="' + cx + '" y="' + (cy + 6) + '" text-anchor="middle" class="dmk" fill="#17110b">' + fg + '</text>');
+        if (inBar) { if (i === bar.i0) s.push('<text x="' + cx + '" y="' + (cy + 5.5) + '" text-anchor="middle" class="dmk" fill="' + (isNext ? '#ffffff' : '#17110b') + '">1</text>'); continue; }
+        s.push('<circle cx="' + cx + '" cy="' + cy + '" r="11" fill="' + (isNext ? 'rgba(236,232,226,.40)' : FC[fg]) + '" stroke="' + (isNext ? 'rgba(255,255,255,.6)' : '#17110b') + '" stroke-width="2.2"/>');
+        s.push('<text x="' + cx + '" y="' + (cy + 5.5) + '" text-anchor="middle" class="dmk" fill="' + (isNext ? '#ffffff' : '#17110b') + '">' + fg + '</text>');
       }
     }
-    // 줄 번호
-    for (i = 0; i < 6; i++) s.push('<text x="' + (x0 + i * sx) + '" y="' + (y0 + 5 * sy + 22) + '" text-anchor="middle" class="dsn" fill="' + ink + '" opacity=".6">' + (6 - i) + '</text>');
+    /* 줄 번호 6..1 */
+    for (i = 0; i < 6; i++) s.push('<text x="' + (x0 + i * sx) + '" y="' + (y0 + 5 * sy + 22) + '" text-anchor="middle" class="dsn" fill="' + ink + '" opacity=".55">' + (6 - i) + '</text>');
     s.push('</svg>');
     return s.join('');
   }
@@ -232,19 +272,42 @@
     $('nextCard').innerHTML = cardHTML(S.segs[idx + 1], '다음');
   }
 
-  /* ---------- 타브 타임라인 (Canvas) ---------- */
+  /* ---------- 타브 타임라인 (Canvas) — v3: ∏/V 기호줄 · 슬래시 · 리듬빔 · 아르페지오 ---------- */
   var cv = $('tabCanvas'), cx2 = cv.getContext('2d');
   function pps() { return 56 * (S.song ? S.song.bpm : 90) / 60 * S.zoom; }
-  var ROW = { ruler: 24, name: 58, tab0: 88, gap: 21, stroke: 232 };
+  var TAB_H = 262;
+  /* 눈금 → 코드 이름 → ∏/V 기호 줄 → 6줄 타브 → 리듬 빔(8분·16분) */
+  var ROW = { ruler: 24, name: 52, sub: 66, sym: 84, tab0: 106, gap: 19, beam1: 247, beam2: 238 };
+  function tabRoundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+    c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+    c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
+  }
+  function tabNum(x, y, txt, col) {
+    var c = cx2, w = 20, h = 18;
+    c.fillStyle = 'rgba(21,13,7,.94)'; tabRoundRect(c, x - w / 2, y - h / 2 - 1, w, h, 4); c.fill();
+    c.fillStyle = col; c.font = 'bold 15px "Malgun Gothic","맑은 고딕",sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(txt, x, y + 0.5);
+    c.textBaseline = 'alphabetic';
+  }
+  function drawDownSym(c, x, y, w, h) { /* ∏ : 아래로(다운) 스트로크 */
+    c.beginPath(); c.moveTo(x - w / 2, y + h / 2); c.lineTo(x - w / 2, y - h / 2); c.lineTo(x + w / 2, y - h / 2); c.lineTo(x + w / 2, y + h / 2); c.stroke();
+  }
+  function drawUpSym(c, x, y, w, h) { /* V : 위로(업) 스트로크 */
+    c.beginPath(); c.moveTo(x - w / 2, y - h / 2); c.lineTo(x, y + h / 2); c.lineTo(x + w / 2, y - h / 2); c.stroke();
+  }
   function drawTab(t) {
     var dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
     var c = cx2; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
     if (!S.song) return;
-    var oy = Math.max(0, Math.round((h - 262) / 2));
+    var oy = Math.max(0, Math.round((h - TAB_H) / 2));
     c.translate(0, oy);
-    var hFull = h; h = 262; var tTop = -oy, tBot = hFull - oy;
+    var hFull = h; h = TAB_H; var tTop = -oy, tBot = hFull - oy;
     var P = pps(), ph = Math.round(w * 0.2);
     function xAt(tt) { return ph + (tt - t) * P; }
     function tAt(x) { return t + (x - ph) / P; }
@@ -265,59 +328,138 @@
     c.font = '12px "Malgun Gothic",sans-serif'; c.textAlign = 'center'; c.fillStyle = 'rgba(255,255,255,.55)';
     var step = P >= 40 ? 5 : 10, s0 = Math.max(0, Math.floor(tl / step) * step);
     for (var s = s0; s <= tr; s += step) { var xx = xAt(s); c.fillRect(xx, 0, 1, 7); if (s % step === 0) c.fillText(fmt(s), xx, 20); }
-    // 타브 선
-    c.strokeStyle = 'rgba(255,255,255,.38)'; c.lineWidth = 1.4;
+    // 타브 6줄
+    c.strokeStyle = 'rgba(255,255,255,.34)'; c.lineWidth = 1.4;
     for (var i = 0; i < 6; i++) { var y = ROW.tab0 + i * ROW.gap; c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
-    // 코드 구간
-    var cur = segAt(t), beatSec = 60 / S.song.bpm;
+
+    var beatSec = 60 / S.song.bpm, barSec = 4 * beatSec;
+    var cur = segAt(t);
+    var nextEvIdx = -1;
+    for (var e = 0; e < S.events.length; e++) { if (S.events[e].t >= t - 0.02) { nextEvIdx = e; break; } }
+    var isArp = S.style === 'arp';
+
     for (var k = 0; k < S.segs.length; k++) {
       var sg = S.segs[k], x1 = xAt(sg.t), x2 = xAt(sg.t + sg.d);
-      if (x2 < -10) continue; if (x1 > w + 10) break;
+      if (x2 < -60) continue; if (x1 > w + 60) break;
       var active = k === cur;
-      // 마디선(약하게)
-      c.strokeStyle = 'rgba(255,255,255,.10)'; c.lineWidth = 1;
-      for (var bt = sg.t + 4 * beatSec; bt < sg.t + sg.d - 0.01; bt += 4 * beatSec) { var bxp = xAt(bt); c.beginPath(); c.moveTo(bxp, ROW.name - 16); c.lineTo(bxp, ROW.stroke + 24); c.stroke(); }
-      c.strokeStyle = active ? 'rgba(255,230,0,.85)' : 'rgba(255,255,255,.35)'; c.lineWidth = active ? 2.5 : 1.5;
-      c.beginPath(); c.moveTo(x1, ROW.ruler + 6); c.lineTo(x1, ROW.stroke + 26); c.stroke();
-      c.textAlign = 'left'; c.font = 'bold 26px "Malgun Gothic",sans-serif';
+      var chordData = S.song.chords[k] || { strum: 'DDUUDU' };
+      var pat = isArp ? C.arpPattern(sg.entry) : C.strumPattern(chordData, S.style);
+      if (!pat || !pat.length) continue;
+      var n = pat.length, slotSec = barSec / n, slotPx = slotSec * P;
+      var off = Math.min(13, Math.max(9, slotPx * 0.42));
+      var anchor = x1 + off; /* 코드 첫 박(숫자 세로줄) 가로 위치 */
+
+      /* 박 눈금(아주 흐리게) — 어디가 쉬는 박자인지 한눈에 */
+      c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 1;
+      for (var bt = sg.t + beatSec; bt < sg.t + sg.d - 1e-3; bt += beatSec) {
+        var bx = xAt(bt); c.beginPath(); c.moveTo(bx, ROW.tab0 - 12); c.lineTo(bx, ROW.beam1 + 6); c.stroke();
+      }
+      /* 코드 구분선 */
+      c.strokeStyle = active ? 'rgba(255,230,0,.9)' : 'rgba(255,255,255,.30)'; c.lineWidth = active ? 2.5 : 1.5;
+      c.beginPath(); c.moveTo(x1, ROW.tab0 - 14); c.lineTo(x1, ROW.beam1 + 8); c.stroke();
+
+      /* 코드 이름 (첫 박 숫자줄 위에 가운데 정렬) */
+      c.textAlign = 'center';
+      c.font = 'bold 26px "Malgun Gothic",sans-serif';
+      var nameW = c.measureText(sg.shape).width, maxW = Math.max(64, (x2 - x1) - 12);
+      if (nameW > maxW) c.font = 'bold ' + Math.max(15, Math.floor(26 * maxW / nameW)) + 'px "Malgun Gothic",sans-serif';
       c.fillStyle = active ? '#ffe600' : '#ffffff'; c.globalAlpha = active ? 1 : (x2 < ph ? 0.5 : 0.9);
-      c.fillText(sg.shape, x1 + 8, ROW.name);
+      c.fillText(sg.shape, anchor + 2, ROW.name);
       c.globalAlpha = 1;
-      if (sg.sound !== sg.shape) { c.font = '11px "Malgun Gothic",sans-serif'; c.fillStyle = 'rgba(255,255,255,.55)'; c.fillText('(소리 ' + sg.sound + ')', x1 + 8, ROW.name + 13); }
-      if (sg.entry) {
-        c.font = 'bold 15px "Malgun Gothic",sans-serif'; c.textAlign = 'center';
-        for (var st = 0; st < 6; st++) {
-          var fv = sg.entry.frets[st], yy = ROW.tab0 + (5 - st) * ROW.gap, txt = fv < 0 ? 'x' : String(fv);
-          c.fillStyle = '#2a190d'; c.fillRect(x1 + 10, yy - 9, 22, 18);
-          c.fillStyle = active ? '#ffe600' : '#fff'; c.fillText(txt, x1 + 21, yy + 5);
+      if (sg.sound !== sg.shape) { c.font = '11px "Malgun Gothic",sans-serif'; c.fillStyle = 'rgba(255,255,255,.55)'; c.fillText('(소리 ' + sg.sound + ')', anchor + 2, ROW.sub); }
+
+      /* 이 코드 구간의 첫 이벤트 위치 (S.events는 시간순) */
+      var lo = 0, hi = S.events.length;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (S.events[mid].t < sg.t - 0.002) lo = mid + 1; else hi = mid; }
+      var ei = lo;
+
+      var stems = [], slotsPerBeat = n / 4, nSlots = Math.max(1, Math.round(sg.d / slotSec));
+      for (var j = 0; j < nSlots; j++) {
+        var tt = sg.t + j * slotSec;
+        var ev = null, ch = null;
+        if (isArp) {
+          if (ei < S.events.length && Math.abs(S.events[ei].t - tt) < 0.002) { ev = S.events[ei]; ei++; }
+        } else {
+          ch = pat.charAt(j % n);
+          if (ch !== '-' && ei < S.events.length && Math.abs(S.events[ei].t - tt) < 0.002) { ev = S.events[ei]; ei++; }
+        }
+        var x = xAt(tt) + (j === 0 ? off : 0);
+        if (x < -40) continue;
+        if (x > w + 40) break;
+
+        var passed = tt < t - 0.02;
+        var isNext = !!(ev && nextEvIdx >= 0 && S.events[nextEvIdx] === ev);
+        var col = passed ? 'rgba(255,255,255,.30)' : (isNext ? '#ffe600' : (active ? '#ffffff' : 'rgba(255,255,255,.88)'));
+        var numCol = isArp ? col : (passed ? 'rgba(255,255,255,.30)' : '#ffffff');
+        var note = (G.on && ev) ? findNote(ev.t) : null;
+        if (note && note.judged) col = note.judged === 'PERFECT' ? '#ffd23d' : note.judged === 'GOOD' ? '#4fe3a1' : '#ff5d5d';
+        var beatOf = Math.floor(j / slotsPerBeat);
+
+        if (isArp) {
+          /* 아르페지오: 줄 하나씩 뜯는 숫자 + 기둥 + 8분음표 빔 */
+          var nt = pat[j % 8];
+          if (!nt) continue;
+          var ny = ROW.tab0 + (5 - nt.str) * ROW.gap;
+          tabNum(x, ny, String(nt.fret), col);
+          c.strokeStyle = col; c.lineWidth = 2.6; c.lineCap = 'butt';
+          c.beginPath(); c.moveTo(x, ny + 11); c.lineTo(x, ROW.beam1); c.stroke();
+          stems.push({ x: x, j: j, beat: beatOf, col: col });
+        } else if (ch === '-') {
+          /* 쉬는 박자: 아주 작은 점 */
+          c.fillStyle = passed ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.30)';
+          c.beginPath(); c.arc(x, ROW.sym, 2.2, 0, 6.3); c.fill();
+        } else {
+          var sw = Math.min(17, Math.max(8, slotPx * 0.56)), sh = Math.min(13, Math.max(7, sw * 0.8));
+          c.strokeStyle = col; c.lineWidth = Math.max(2.6, sw * 0.2); c.lineCap = 'round'; c.lineJoin = 'round';
+          if (ch === 'D') drawDownSym(c, x, ROW.sym, sw, sh); else drawUpSym(c, x, ROW.sym, sw, sh);
+          if (note && !note.judged) { c.strokeStyle = 'rgba(120,230,255,.75)'; c.lineWidth = 2; c.beginPath(); c.arc(x, ROW.sym, sw * 0.7 + 6, 0, 6.3); c.stroke(); }
+
+          if (j === 0) {
+            /* 코드가 바뀌는 첫 박: 6줄 프렛 숫자 세로 배치 */
+            var lowY = ROW.tab0, lowCol = numCol;
+            for (var st = 0; st < 6; st++) {
+              var fv = sg.entry ? sg.entry.frets[st] : -1;
+              var nyy = ROW.tab0 + (5 - st) * ROW.gap;
+              if (fv < 0) tabNum(x, nyy, 'x', passed ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.42)');
+              else { tabNum(x, nyy, String(fv), numCol); lowY = nyy; lowCol = numCol; }
+            }
+            c.strokeStyle = lowCol; c.lineWidth = 2.6; c.lineCap = 'butt';
+            c.beginPath(); c.moveTo(x, lowY + 11); c.lineTo(x, ROW.beam1); c.stroke();
+          } else {
+            /* 이어지는 스트로크 박: 숫자 대신 기울어진 슬래시(/) + 기둥 */
+            var yb = ROW.tab0 + 3 * ROW.gap, yt = yb - ROW.gap * 1.18, sw2 = Math.min(16, Math.max(8, slotPx * 0.55));
+            c.strokeStyle = col; c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round';
+            c.beginPath(); c.moveTo(x, yb); c.lineTo(x + sw2, yt); c.stroke();
+            c.lineCap = 'butt';
+            c.beginPath(); c.moveTo(x, yb); c.lineTo(x, ROW.beam1); c.stroke();
+          }
+          stems.push({ x: x, j: j, beat: beatOf, col: col });
         }
       }
-    }
-    // 스트로크 (다운 ⊓ / 업 ∨)
-    var nextEv = -1;
-    for (var e = 0; e < S.events.length; e++) {
-      var ev = S.events[e];
-      if (ev.t < tl) continue; if (ev.t > tr) break;
-      if (nextEv < 0 && ev.t >= t - 0.02) nextEv = e;
-      var ex = xAt(ev.t), ey = ROW.stroke - 6, passed = ev.t < t - 0.02;
-      var note = null;
-      if (G.on && ev.kind === 'D') note = findNote(ev.t);
-      c.lineWidth = 3.4; c.lineCap = 'round'; c.lineJoin = 'round';
-      var col = passed ? 'rgba(255,255,255,.35)' : (e === nextEv ? '#ffe600' : '#ffffff');
-      if (note && note.judged) col = note.judged === 'PERFECT' ? '#ffd23d' : note.judged === 'GOOD' ? '#4fe3a1' : '#ff5d5d';
-      c.strokeStyle = col;
-      c.beginPath();
-      if (ev.kind === 'D') { c.moveTo(ex - 8, ey + 16); c.lineTo(ex - 8, ey); c.lineTo(ex + 8, ey); c.lineTo(ex + 8, ey + 16); }
-      else { c.moveTo(ex - 7, ey + 1); c.lineTo(ex, ey + 15); c.lineTo(ex + 7, ey + 1); }
-      c.stroke();
-      if (note && !note.judged) { c.strokeStyle = 'rgba(120,230,255,.7)'; c.lineWidth = 2; c.beginPath(); c.arc(ex, ey + 8, 15, 0, 6.3); c.stroke(); }
-      if (note && note.judged === 'MISS') { c.strokeStyle = '#ff5d5d'; c.lineWidth = 2; c.beginPath(); c.moveTo(ex - 6, ey + 24); c.lineTo(ex + 6, ey + 33); c.moveTo(ex + 6, ey + 24); c.lineTo(ex - 6, ey + 33); c.stroke(); }
+
+      /* 리듬 빔: 같은 박(4분음표) 안의 8분·16분 음표를 막대로 연결, 외딴 8분음표는 꼬리 */
+      for (var si = 0; si < stems.length; si++) {
+        var s0 = stems[si], sN = stems[si + 1], sP = stems[si - 1];
+        var hasNext = sN && sN.beat === s0.beat;
+        var hasPrev = sP && sP.beat === s0.beat;
+        if (hasNext) {
+          c.strokeStyle = s0.col; c.lineWidth = 4.4; c.lineCap = 'butt';
+          c.beginPath(); c.moveTo(s0.x, ROW.beam1); c.lineTo(sN.x, ROW.beam1); c.stroke();
+          if (slotsPerBeat > 2 && (s0.j % 2 === 0) && sN.j === s0.j + 1) {
+            c.lineWidth = 3.6;
+            c.beginPath(); c.moveTo(s0.x, ROW.beam2); c.lineTo(sN.x, ROW.beam2); c.stroke();
+          }
+        } else if (!hasPrev && slotsPerBeat > 1) {
+          c.strokeStyle = s0.col; c.lineWidth = 3.2; c.lineCap = 'round';
+          c.beginPath(); c.moveTo(s0.x, ROW.beam1); c.lineTo(s0.x + 7, ROW.beam1 - 10); c.stroke();
+        }
+      }
     }
     // 게임 히트 이펙트
     if (G.on && G.effects.length) {
       var now = Date.now();
       G.effects.forEach(function (fx) {
-        var age = (now - fx.born) / 700, ex2 = xAt(fx.t), ey2 = ROW.stroke + 2;
+        var age = (now - fx.born) / 700, ex2 = xAt(fx.t), ey2 = ROW.sym;
         c.globalAlpha = Math.max(0, 1 - age); c.strokeStyle = fx.res === 'PERFECT' ? '#ffd23d' : '#4fe3a1'; c.lineWidth = 4 * (1 - age) + 1;
         c.beginPath(); c.arc(ex2, ey2, 12 + age * 46, 0, 6.3); c.stroke();
         for (var q = 0; q < 8; q++) { var an = q * 0.785 + age; c.beginPath(); c.arc(ex2 + Math.cos(an) * (18 + age * 60), ey2 + Math.sin(an) * (18 + age * 60), 3 * (1 - age) + 1, 0, 6.3); c.fillStyle = c.strokeStyle; c.fill(); }
@@ -747,6 +889,7 @@
     });
     $('btnAB').addEventListener('click', function () { S.loopA = S.loopB = null; S.loopOn = false; updateAB(); });
     $('chkEasy').addEventListener('change', function () { S.easy = this.checked; if (S.song) rebuild(); });
+    document.querySelectorAll('.style, .preset').forEach(function (b) { b.addEventListener('click', function () { if (S.style === b.dataset.style) { updateStyleUI(); return; } setStyle(b.dataset.style); }); });
     $('btnFlip').addEventListener('click', function () { S.flip = !S.flip; $('btnFlip').textContent = S.flip ? '↕ 지판 뒤집기 (뒤집힘)' : '↕ 지판 뒤집기'; renderFret(); });
     $('chkGame').addEventListener('change', function () { setGame(this.checked); });
     $('chkMic').addEventListener('change', async function () {

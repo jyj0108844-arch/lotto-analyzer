@@ -66,6 +66,7 @@
   <section id="tabPanel" class="panel tab-panel" aria-label="타브 타임라인">
     <div class="tab-gutter">
       <div class="capo-badge" id="capoBadge" title="현재 카포 위치">Capo.0</div>
+      <div class="style-badge" id="styleBadge" title="지금 주법 (아래 주법 버튼으로 바꿔요)">스트로크</div>
       <div class="tab-label">TAB</div>
     </div>
     <canvas id="tabCanvas" aria-label="코드 타브 타임라인. 클릭하면 그 위치로 이동해요"></canvas>
@@ -128,6 +129,23 @@
     <button class="btn" id="btnEdit">✏️ 코드 편집</button>
     <button class="btn" id="btnExport">📤 JSON 내보내기</button>
   </div>
+  <div class="row r4" aria-label="주법">
+    <div class="grp" aria-label="주법 전환">
+      <span class="lbl">주법</span>
+      <div class="seg" id="styleSeg" role="group" aria-label="주법 선택">
+        <button class="btn q style on" type="button" data-style="strum" aria-pressed="true" title="곡의 원래 스트로크로 쳐요">🎸 스트로크</button>
+        <button class="btn q style" type="button" data-style="easy4" aria-pressed="false" title="한 박에 한 번, 아래로만 4번 (∏ ∏ ∏ ∏)">∏∏∏∏ 쉬운 4다운</button>
+        <button class="btn q style" type="button" data-style="arp" aria-pressed="false" title="한 줄씩 뜯어요 (8분음표 아르페지오)">🎶 아르페지오</button>
+      </div>
+    </div>
+    <div class="grp" aria-label="쉬운 주법 프리셋">
+      <span class="lbl">쉬운 주법</span>
+      <button class="btn q preset" type="button" data-style="easy4" aria-pressed="false" title="∏ ∏ ∏ ∏ — 한 박에 한 번 아래로만">∏∏∏∏ 4다운</button>
+      <button class="btn q preset" type="button" data-style="easy8" aria-pressed="false" title="∏ V ∏ V ∏ V ∏ V — 8분음표로 아래·위 번갈아">∏V 8다운업</button>
+      <button class="btn q preset" type="button" data-style="basic" aria-pressed="false" title="∏ ∏ V ∏ — 쉬운 기본 스트로크">∏∏V∏ 기본</button>
+      <button class="btn q preset" type="button" data-style="strum" aria-pressed="false" title="원래 스트로크로 돌아가기">원곡</button>
+    </div>
+  </div>
   <div class="capo-line" id="capoNote"></div>
 </section>
 
@@ -138,6 +156,14 @@
     <span class="spacer"></span>
     <button class="btn small" id="btnAddChord">➕ 지금 위치에 코드 추가</button>
     <button class="btn small" id="btnCloseEdit">닫기</button>
+  </div>
+  <div class="edit-presets" aria-label="쉬운 주법 프리셋">
+    <span class="lbl">쉬운 주법 한 번에:</span>
+    <button class="btn small preset" type="button" data-style="easy4" aria-pressed="false">∏∏∏∏ 4다운</button>
+    <button class="btn small preset" type="button" data-style="easy8" aria-pressed="false">∏V 8다운업</button>
+    <button class="btn small preset" type="button" data-style="basic" aria-pressed="false">∏∏V∏ 기본</button>
+    <button class="btn small preset" type="button" data-style="strum" aria-pressed="false">원곡</button>
+    <span class="hint">지금 주법: <b id="styleNote">원곡 스트로크</b></span>
   </div>
   <div class="edit-table-wrap"><table class="edit-table" id="editTable"></table></div>
   <datalist id="chordNames"></datalist>
@@ -185,6 +211,7 @@
     <li>위쪽 <b>데모 곡</b>을 눌러 바로 연습해 보세요.</li>
     <li><b>Space</b> 키(또는 ▶)로 재생 · 정지!</li>
     <li>어려우면 <b>속도 0.5×</b>, 같은 곳만 반복하려면 <b>A 지정 → B 지정</b>.</li>
+    <li><b>주법</b>을 골라서 연습해요: 아래 <b>주법</b>에서 <b>스트로크 · 쉬운 4다운 · 아르페지오</b>. 타브 위 <b>∏</b>는 아래로(다운), <b>V</b>는 위로(업) 긋기예요. 기호가 없는 칸은 <b>쉬는 박자</b>! 어려우면 <b>쉬운 주법</b>의 <b>4다운</b>부터 시작해요. (아르페지오는 한 줄씩 뜯어요)</li>
     <li>손이 아프면 <b>🤏 약식 운지</b>와 <b>💡 카포 추천</b>을 눌러 보세요.</li>
     <li><b>🎮 리듬 게임</b>을 켜고 <b>다운 스트로크(⊓) 타이밍</b>에 <b>J / Enter / 🎸 치기!</b>를 눌러요. 마이크로는 진짜 기타 소리로 판정해요.</li>
     <li class="help-install">📲 <b>홈 화면에 추가</b>하면 진짜 앱처럼 열려요. 아이폰·아이패드는 사파리 아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>, 안드로이드는 크롬 오른쪽 위 <b>⋮</b> → <b>앱 설치</b>를 누르세요.<br>상단 QR 버튼으로 다른 폰·태블릿에서 바로 열 수 있어요.</li>
