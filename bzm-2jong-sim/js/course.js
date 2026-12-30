@@ -199,12 +199,27 @@ function gokseonContains(x, d, t = 0) {
 const JOP_D0 = 40.0, JOP_D1 = 55.0, JOP_HALF = 0.2;
 
 // =====================================================================================
-// ④ 연속진로전환코스 (공식: 폭 3.0 / 콘 5개 4.5m 간격 / 길이 27.0 / 양쪽 끝 황색 실선 10cm)
+// ④ 연속진로전환코스 (공식: 폭 3.0 / 콘 5개 4.5m 간격 / 길이 27.0 / 양쪽 황색 실선 10cm)
+//   v4.6: 전융제 님이 보내 주신 실제 시험장(금산자동차운전전문학원) 사진 그대로 —
+//     ① 5개 지점 각각 "콘 3개 가로 묶음": 좌 검정 · 중앙 주황 · 우 검정 (콘마다 흰 반사띠 2줄)
+//        + 세 콘을 바닥에서 가로로 잇는 노란 연결바
+//     ② 묶음 전체 폭 1.02m(콘 중심 간격 0.34m ×2 + 받침 반폭 0.17m ×2)
+//     ③ 좌-우-좌-우-좌 지그재그 오프셋: 묶음 중심이 코스 중심에서 ±0.50m
+//        → 1·3·5번째 왼쪽 치우침(왼쪽 벽 여유 0.44m, 오른쪽 통과 틈 1.44m)
+//           2·4번째 오른쪽 치우침(왼쪽 통과 틈 1.44m, 오른쪽 벽 여유 0.44m)
+//        → 코스 한가운데로 곧게 뚫으면 안쪽 검정 콘(중심에서 0.16m)에 반드시 닿는다(반경 0.24m)
 // =====================================================================================
 const SL_ENTRY_D = 56.5;
 const SL_EXIT_D = SL_ENTRY_D + 27.0;             // 83.5
 const SL_HALF = 1.5;                             // 폭 3.0m의 절반
 const SL_CONE_D = [60.5, 65.0, 69.5, 74.0, 78.5];
+export const SL_CONE_LOCAL = [-0.34, 0, 0.34];   // 묶음 중심 기준 좌(검정)·중앙(주황)·우(검정) 콘 중심
+const SL_CONE_BASE = 0.34;                       // 콘 사각 받침 한 변
+const SL_CONE_HALF = SL_CONE_BASE / 2;           // 0.17
+export const SL_GROUP_OFFSET = 0.50;             // 묶음 중심 좌우 지그재그 오프셋(1·3·5 왼쪽 −0.50, 2·4 오른쪽 +0.50)
+export const SL_GROUP_HALF = 0.34 + SL_CONE_HALF;   // 묶음 반폭 0.51m (전체 폭 1.02m)
+export const SL_CONE_R = 0.24;                   // 콘 한 개의 접촉 반경(받침 반폭 0.17 + 여유 0.07)
+export const SL_GUIDE_AMP = 0.75;                // 주행선 진폭 — 묶음 반대쪽 틈(폭 1.44m)의 한가운데(0.01~1.45)
 
 // ---------- 코스 정의 ----------
 export const COURSES = {
@@ -265,15 +280,23 @@ export const COURSES = {
     icon: '④',
     name: '연속진로전환코스',
     short: '연속진로전환',
-    spec: '폭 3.0m · 콘 5개 · 4.5m 간격',
-    hint: '4.5m 간격을 일정한 리듬으로, 콘 하나를 지나면 바로 다음 콘 바깥을 겨냥하세요.',
+    spec: '폭 3.0m · 콘 5개소(3개 묶음) · 4.5m 간격',
+    hint: '4.5m 간격을 일정한 리듬으로, 3개 묶음 콘의 반대쪽 빈 틈을 번갈아 겨냥하세요. 콘은 좌-우-좌-우-좌로 치우쳐 있어요.',
     zone: { d0: SL_ENTRY_D, d1: SL_EXIT_D },
     start: { x: JOP_X, d: 55.2, phi: 0 },
     finishD: SL_EXIT_D,
     width: SL_HALF * 2,
     entryD: SL_ENTRY_D,
     exitD: SL_EXIT_D,
-    cones: SL_CONE_D.map((d) => ({ x: JOP_X, d })),
+    // v4.6: 5개소 각각 콘 3개 가로 묶음(검-주-검) + 좌-우-좌-우-좌 지그재그 오프셋
+    cones: SL_CONE_D.map((d, i) => {
+      const side = i % 2 === 0 ? -1 : 1;            // 1·3·5번째 왼쪽, 2·4번째 오른쪽
+      const cx = JOP_X + side * SL_GROUP_OFFSET;
+      return {
+        x: cx, d, side,
+        parts: SL_CONE_LOCAL.map((dx) => ({ x: cx + dx, d, r: SL_CONE_R })),
+      };
+    }),
     contains: null,
   },
 };
@@ -395,11 +418,23 @@ function buildRearGuide() {
   // ---------- ③ 좁은길: 정중앙 직선 ----------
   P(JOP_X, 55.0);
   P(JOP_X, 56.75);
+  P(JOP_X, 57.0);
 
-  // ---------- ④ 연속진로전환: 콘(60.5·65·69.5·74·78.5) 사이를 리듬 있게 좌우로 ----------
-  const slA = 1.15;
-  for (let d = 58.25; d <= 80.75 + 1e-9; d += 0.25) {
-    P(JOP_X + slA * Math.cos((Math.PI * (d - SL_CONE_D[0])) / 4.5), d);
+  // ---------- ④ 연속진로전환: 3콘 묶음(60.5·65·69.5·74·78.5)의 반대쪽 빈 틈을 리듬 있게 좌우로 ----------
+  //   v4.6: 묶음이 왼쪽에 있으면 오른쪽 틈(+0.75), 오른쪽에 있으면 왼쪽 틈(−0.75) — 틈(0.01~1.45)의 한가운데
+  //   진입(57.0→60.5)·진출(78.5→82.25)은 반주기 코사인으로 완만하게 붙여, 중앙 직선 → 첫 틈 → … → 마지막 틈 → 중앙 직선으로
+  //   기울기가 꺾임 없이(양끝 기울기 0) 자연스럽게 이어진다.
+  const slA = SL_GUIDE_AMP;
+  const slK = Math.PI / 4.5;
+  for (let d = 57.0; d < SL_CONE_D[0] - 1e-9; d += 0.25) {
+    P(JOP_X + slA * 0.5 * (1 - Math.cos((Math.PI * (d - 57.0)) / (SL_CONE_D[0] - 57.0))), d);
+  }
+  for (let d = SL_CONE_D[0]; d <= SL_CONE_D[4] + 1e-9; d += 0.25) {
+    P(JOP_X + slA * Math.cos(slK * (d - SL_CONE_D[0])), d);
+  }
+  for (let i = 1; i <= 15; i++) {
+    const d = SL_CONE_D[4] + 0.25 * i;                 // 78.5 → 82.25
+    P(JOP_X + slA * 0.5 * (1 + Math.cos((Math.PI * (d - SL_CONE_D[4])) / 3.75)), d);
   }
   P(JOP_X, 84.2);
   return pts;
@@ -433,7 +468,9 @@ export function courseBoundaryLines(course) {
     lines.push([S_END.x - HALF_CURVE, S_END.d, S_END.x - HALF_CURVE, 36.5], [S_END.x + HALF_CURVE, S_END.d, S_END.x + HALF_CURVE, 36.5]);
   }
   if (course.id === 'slalom') {
-    // 공식: 양쪽 끝(입구·출구)은 10cm 너비의 황색 실선(폭 3.0m)
+    // v4.6: 사진 그대로 — 3.0m 코스 양옆을 따라 27m 내내 이어지는 10cm 황색 실선 + 입구·출구 가로선
+    lines.push([JOP_X - SL_HALF, course.entryD, JOP_X - SL_HALF, course.exitD]);
+    lines.push([JOP_X + SL_HALF, course.entryD, JOP_X + SL_HALF, course.exitD]);
     lines.push([JOP_X - SL_HALF, course.entryD, JOP_X + SL_HALF, course.entryD]);
     lines.push([JOP_X - SL_HALF, course.exitD, JOP_X + SL_HALF, course.exitD]);
   }

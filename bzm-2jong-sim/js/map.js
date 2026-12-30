@@ -1,7 +1,7 @@
 // v4: 결과 화면 미니 탑뷰 맵 + 감점 지점 이름표
 //   - 코스 경계선(노란 검지선)·주행 궤적·감점 핀을 한 장의 캔버스에 그린다(위에서 내려다본 지도).
 //   - 진행 거리 d → 가로(오른쪽), 좌우 x → 세로.
-import { COURSES, ORDER, courseBoundaryLines } from './course.js?v=28';
+import { COURSES, ORDER, courseBoundaryLines } from './course.js?v=29';
 
 // 감점이 난 자리를 사람이 읽는 이름으로: "굴절코스 1번 코너"
 export function locatePenalty(p) {
@@ -60,7 +60,11 @@ function collectGeom(mode) {
       segs.push([x0, pl.d0, x1, pl.d0], [x1, pl.d0, x1, pl.d1], [x1, pl.d1, x0, pl.d1], [x0, pl.d1, x0, pl.d0]);
     }
     if (id === 'slalom' && c.cones) {
-      for (const cn of c.cones) extras.push({ type: 'cone', x: cn.x, d: cn.d });
+      for (const cn of c.cones) {
+        // v4.6: 지점마다 콘 3개 가로 묶음 — 지도에도 세 콘을 찍는다
+        if (cn.parts) for (const pt of cn.parts) extras.push({ type: 'cone', x: pt.x, d: pt.d });
+        else extras.push({ type: 'cone', x: cn.x, d: cn.d });
+      }
     }
     if (c.geo && c.geo.mid) extras.push({ type: 'label', text: c.icon, x: c.geo.mid.x, d: c.geo.mid.d - 1.4 });
   }

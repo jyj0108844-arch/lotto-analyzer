@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=28';
-import { Game } from './game.js?v=28';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=28';
-import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=28';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=28';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=28';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=28';
+import { SoundEngine } from './audio.js?v=29';
+import { Game } from './game.js?v=29';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=29';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=29';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=29';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=29';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=29';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -57,7 +57,7 @@ audio.muted = muted;
 const canvas = $('game-canvas');
 let game;
 try {
-  game = new Game(canvas, audio, { onStart, onPenalty, onFinish, onFrame, onAutoPause });
+  game = new Game(canvas, audio, { onStart, onPenalty, onFinish, onFrame, onAutoPause, onWarning });
 } catch (e) {
   showFatal(e && e.message ? e.message : String(e));
   throw e;
@@ -433,9 +433,9 @@ function renderResultMap(result) {
     li.className = 'pin-row dq';
     li.textContent = `실격 — ${result.dq}`;
     list.appendChild(li);
-    return;
-  }
-  if (!pens.length) {
+    // v4.6: 과제 미이행 등 실격 위치도 지도 핀으로 함께 보여 준다 (있을 때만)
+    if (!pens.length) return;
+  } else if (!pens.length) {
     const li = document.createElement('li');
     li.className = 'pin-row none';
     li.textContent = '감점 핀 없음 — 완벽한 주행! 🎉';
@@ -446,7 +446,8 @@ function renderResultMap(result) {
     const li = document.createElement('li');
     li.className = 'pin-row';
     const label = PENALTY_LABEL[p.reason] || p.reason;
-    li.innerHTML = `<span class="pin-no">${i + 1}</span><span class="pin-loc">${esc(locatePenalty(p))}</span><span class="pin-rs">${esc(label)}</span><span class="pin-tm">${Number(p.t || 0).toFixed(1)}초</span><b class="pin-pt">-10</b>`;
+    const isTaskFail = String(p.reason).includes('과제 미이행');
+    li.innerHTML = `<span class="pin-no">${i + 1}</span><span class="pin-loc">${esc(locatePenalty(p))}</span><span class="pin-rs">${esc(label)}</span><span class="pin-tm">${Number(p.t || 0).toFixed(1)}초</span><b class="pin-pt">${isTaskFail ? '실격' : '-10'}</b>`;
     li.title = locatePenalty(p) + ' · ' + label;
     list.appendChild(li);
   });
@@ -601,6 +602,7 @@ const PENALTY_LABEL = {
   '발 땅에 닿음': '발 착지',
   '콘 접촉': '라바콘 접촉',
   '좁은길 이탈': '경로 이탈',
+  '진로 미전환 (과제 미이행)': '진로 미전환 (과제 미이행)',
 };
 let paHideTimer = 0, paNextTimer = 0;
 function showPA(text, { say = null, dur = 2200, chime = false } = {}) {
@@ -646,6 +648,28 @@ function hideToast() {
   $('toast').classList.remove('show');
 }
 
+// v4.6: 즉시 경고 토스트 (연속진로전환 진로 미전환 등 — 감점이 아닌 실격 경고)
+function onWarning(w) {
+  const el = $('toast');
+  if (!el) return;
+  el.innerHTML = `<b>${escapeHtml(w.reason || '경고')}</b> <span>· 즉시 실격</span>`;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  const fl = $('flash');
+  if (fl) {
+    fl.classList.remove('on');
+    void fl.offsetWidth;
+    fl.classList.add('on');
+  }
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => fl && fl.classList.remove('on'), 420);
+  if (navigator.vibrate) {
+    try { navigator.vibrate(90); } catch (e) { /* ignore */ }
+  }
+  if (game && game.react) game.react('penalty');
+}
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escapeHtml = esc;
 
@@ -653,8 +677,9 @@ const escapeHtml = esc;
 const TIPS = {
   '검지선 접촉': '굴절·곡선은 모퉁이에 닿기 전에 미리 속도를 줄이고, 바깥쪽으로 크게 돌아 안쪽 검지선을 살리세요.',
   '발 땅에 닿음': '속도가 2.0km/h 아래로 떨어지면 균형을 잃어요. CLUTCH(반클러치)를 누른 채 4km/h 안팎으로 천천히 가세요.',
-  '콘 접촉': '연속진로전환은 콘과 콘 사이(4.5m)를 일정한 리듬으로, 콘을 지나면 바로 다음 콘 바깥을 겨냥하세요.',
+  '콘 접촉': '연속진로전환은 3개씩 묶인 콘의 반대쪽 빈 틈(4.5m 간격)을 일정한 리듬으로 번갈아 지나가세요.',
   '좁은길 이탈': '좁은길(폭 40cm)은 앞바퀴가 아니라 1.4m 앞을 보며 작게 조향하고, CLUTCH로 일정한 속도를 유지하세요.',
+  '진로 미전환 (과제 미이행)': '연속진로전환은 3개 묶음 콘의 반대쪽 빈 틈을 1번 오른쪽 → 2번 왼쪽 → 3번 오른쪽 → 4번 왼쪽 → 5번 오른쪽 순서로 지그재그로 다 통과해야 해요.',
   '실격': '출발 신호 후 20초 안에 출발하고, 절대 시험장 경계 밖으로 나가지 마세요.',
   'PERFECT': '완벽해요! 실제 시험에서도 이대로 — 천천히, 크게, 반클러치로 — 가면 합격입니다.',
 };
@@ -712,8 +737,13 @@ function onFinish(result) {
   $('res-score').className = 'res-score ' + (result.pass ? 'pass' : 'fail');
   const subEl = $('res-sub');
   // v4.3: 하드(실전) 합격 강조 문구
+  // v4.6: 과제 미이행 실격 · 기준 점수 미만 즉시 종료(불합격) 안내
   if (result.dq) {
-    subEl.textContent = `사유: ${result.dq}`;
+    const isTaskFail = String(result.dq).includes('과제 미이행');
+    subEl.textContent = isTaskFail ? `${result.dq} — 과제 미이행 실격` : `사유: ${result.dq}`;
+    subEl.className = 'res-sub';
+  } else if (result.earlyFail) {
+    subEl.textContent = '불합격입니다! 기준 점수 미만 — 그 자리에서 정지하고 하차하세요.';
     subEl.className = 'res-sub';
   } else if (hardRes && result.pass) {
     subEl.textContent = '🔥 하드(실전) 합격!';
@@ -757,7 +787,9 @@ function onFinish(result) {
       listEl.appendChild(li);
     }
   }
-  $('res-tip').textContent = result.dq ? TIPS['실격'] : (keys.length ? TIPS[keys[0]] || TIPS['검지선 접촉'] : TIPS['PERFECT']);
+  $('res-tip').textContent = result.dq
+    ? (String(result.dq).includes('과제 미이행') ? TIPS['진로 미전환 (과제 미이행)'] : TIPS['실격'])
+    : (keys.length ? TIPS[keys[0]] || TIPS['검지선 접촉'] : TIPS['PERFECT']);
 
   // v4: 감점 지점 미니 지도 + 새 고스트 안내
   renderResultMap(result);
@@ -802,8 +834,11 @@ function onFinish(result) {
   // v3: 종료선 통과 → 합격/불합격 안내방송 (v4: 결과 카드 위에 배너가 겹치지 않게 음성 안내만!) 
   hidePA();
   const finishMsg = result.dq
-    ? '실격입니다. 안전하게 정차 후 하차하세요.'
-    : (result.pass ? '축하합니다. 합격입니다!' : '불합격입니다. 안전하게 정차 후 하차하세요.');
+    ? (String(result.dq).includes('과제 미이행')
+      ? '진로 미전환, 과제 미이행 실격입니다. 그 자리에서 정지하고 하차하세요.'
+      : '실격입니다. 안전하게 정차 후 하차하세요.')
+    : (result.pass ? '축하합니다. 합격입니다!'
+      : (result.earlyFail ? '불합격입니다! 기준 점수 미만 — 그 자리에서 정지하고 하차하세요.' : '불합격입니다. 안전하게 정차 후 하차하세요.'));
   paNextTimer = setTimeout(() => audio.speak(finishMsg), 1950);
   if (game && game.react) game.react(result.dq ? 'fail' : (result.pass ? 'pass' : 'fail'));
 }
@@ -1422,7 +1457,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=28 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=29 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {

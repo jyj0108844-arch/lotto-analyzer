@@ -1,9 +1,9 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD } from './course.js?v=28';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=28';
-import { makeScoreboardDisplay } from './textures.js?v=28';
-import { getWeatherPreset } from './weather.js?v=28';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=29';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=29';
+import { makeScoreboardDisplay } from './textures.js?v=29';
+import { getWeatherPreset } from './weather.js?v=29';
 
 // v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
 //   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)
@@ -149,7 +149,7 @@ export class Game {
     this.bike = this.makeBikeState(0, 0, 0);
     this.inputEnabled = false;
     this.courseState = { contactCd: 0, onLine: false, courseId: null };
-    this.cones = COURSES.slalom.cones.map((c, i) => ({ x: c.x, d: c.d, knocked: false, mesh: this.world.slalomCones[i], fallT: 0, dir: 1 }));
+    this.cones = COURSES.slalom.cones.map((c, i) => ({ x: c.x, d: c.d, parts: c.parts, knocked: false, mesh: this.world.slalomCones[i], fallT: 0, dir: 1 }));
     this.footTimer = 0;
     this.footSide = 1;
     this.armT = 0;
@@ -606,6 +606,7 @@ export class Game {
       weave: 0,
       trace: { t: [0], x: [st.x], d: [st.d], phi: [st.phi], steer: [0] },
       traceAcc: 0,
+      slalomPass: [],            // v4.6: 연속진로전환 5개 콘 묶음 통과 측 기록 (지그재그 순서 검사)
     };
     this.bike.stopT = 0;
     if (this.difficulty === 'hard') this.setGuideVisible(false);
@@ -682,6 +683,9 @@ export class Game {
     this.scoreboard.draw(r.score, { pass: r.score >= PASS_SCORE });
     this.audio.buzzer();
     if (this.callbacks.onPenalty) this.callbacks.onPenalty({ reason, course: courseId, score: r.score, x: b.x, d: b.d });
+    // v4.6 (전융제 님 지시 — 실제 시험장 규칙): 기준 점수(90점) 미만이 되는 순간 그 자리에서 바로 시험 종료! (불합격)
+    //   감점 1회(90점)까지는 계속 주행 가능, 2회째(80점)부터는 끝까지 진행하지 않고 즉시 종료한다.
+    if (r.score < PASS_SCORE && !r.finished) this.finishRun(true);
   }
 
   footDown() {
@@ -701,10 +705,11 @@ export class Game {
     if (this.courseState) this.courseState.contactCd = Math.max(this.courseState.contactCd || 0, LINE_TOUCH_COOLDOWN);
   }
 
-  finishRun() {
+  finishRun(earlyFail = false) {
     const r = this.run;
     if (r.finished) return;
     r.finished = true;
+    r.earlyFail = !!earlyFail && r.score < PASS_SCORE;
     this.phase = 'done';
     this.inputEnabled = false;
     const pass = r.score >= PASS_SCORE;
@@ -712,7 +717,7 @@ export class Game {
     this.audio.stopEngine();
     this.audio.finish(pass);
     if (this.callbacks.onFinish) {
-      this.callbacks.onFinish({ mode: r.mode, difficulty: r.difficulty, score: r.score, pass, dq: null, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
+      this.callbacks.onFinish({ mode: r.mode, difficulty: r.difficulty, score: r.score, pass, dq: null, earlyFail: r.earlyFail, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
     }
   }
 
@@ -726,8 +731,9 @@ export class Game {
     this.scoreboard.draw(r.score, { dq: true });
     this.audio.stopEngine();
     this.audio.disqualify();
+    if (this.callbacks.onDisqualify) this.callbacks.onDisqualify({ reason });
     if (this.callbacks.onFinish) {
-      this.callbacks.onFinish({ mode: r.mode, difficulty: r.difficulty, score: r.score, pass: false, dq: reason, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
+      this.callbacks.onFinish({ mode: r.mode, difficulty: r.difficulty, score: r.score, pass: false, dq: reason, earlyFail: false, time: r.t, penalties: r.penalties.slice(), trace: r.trace, weather: r.weather });
     }
   }
 
@@ -927,6 +933,7 @@ export class Game {
       if (cs.courseId !== cid) { cs.courseId = cid; cs.onLine = false; } // 코스가 바뀌면 접촉 상태 새로 시작
       if (cid === 'slalom') {
         this.checkCones();
+        this.checkSlalomOrder();
       } else {
         // v4.1: 판정점 = 실제 3D 타이어 접지 중심과 1:1 (wheelPoints ↔ placeBikeVisual·entities 모델)
         //   뒷바퀴 = (b.x, b.d), 앞바퀴 = 조향각까지 반영한 앞축 접지 중심
@@ -970,25 +977,76 @@ export class Game {
   checkCones() {
     const b = this.bike;
     // v4.1: 콘 접촉도 실제 앞·뒷바퀴 접지 중심(+중간점)으로 — 판정·시각 1:1
+    // v4.6: 각 지점은 콘 3개 가로 묶음(검-주-검) — 세 콘 중 어느 하나에 닿아도 콘 접촉(-10점)
+    //   판정 원(반경 0.24m)은 콘 사각 받침(한 변 0.34m, 반폭 0.17m)보다 살짝 큰 값 → 시각과 1:1
     const wp = this.wheelPoints(b);
     const fx = wp.fx, fd = wp.fd;
     const mx = (b.x + fx) * 0.5, md = (b.d + fd) * 0.5;
+    const pts = [[b.x, b.d], [fx, fd], [mx, md]];
     for (const c of this.cones) {
       if (c.knocked) continue;
-      const dd = Math.abs(c.d - b.d);
-      if (dd > 1.4) continue;
-      let hit = false;
-      for (const [px, pd] of [[b.x, b.d], [fx, fd], [mx, md]]) {
-        if (Math.hypot(px - c.x, pd - c.d) < 0.30) hit = true;
+      if (Math.min(Math.abs(c.d - b.d), Math.abs(c.d - fd), Math.abs(c.d - md)) > 1.2) continue;
+      const parts = c.parts || [{ x: c.x, d: c.d, r: SL_CONE_R }];
+      let hit = false, hitX = c.x;
+      for (const part of parts) {
+        const rad = part.r || SL_CONE_R;
+        for (const [px, pd] of pts) {
+          if (Math.hypot(px - part.x, pd - part.d) < rad) { hit = true; hitX = part.x; break; }
+        }
+        if (hit) break;
       }
       if (hit) {
         c.knocked = true;
         c.fallT = 0;
-        c.dir = (b.x >= c.x) ? 1 : -1;
+        c.dir = (b.x >= hitX) ? 1 : -1;
         this.audio.coneHit();
         this.addPenalty('콘 접촉', 'slalom');
       }
     }
+  }
+
+  // v4.6 (전융제 님 지시): 연속진로전환은 지그재그로 5개 콘 묶음을 순서대로 다 통과해야 한다.
+  //   좌-우-좌-우-좌 배치의 반대쪽 틈 — 1번 오른쪽 → 2번 왼쪽 → 3번 오른쪽 → 4번 왼쪽 → 5번 오른쪽.
+  //   바이크 중심이 각 콘 묶음의 d 좌표를 지날 때 통과 측을 기록하고, 정석 순서가 아니면
+  //   (한쪽으로 그냥 직진·건너뛰기) 즉시 '진로 미전환 (과제 미이행)' 경고 후 실격 처리한다.
+  checkSlalomOrder() {
+    const r = this.run;
+    if (!r || r.finished) return;
+    const b = this.bike;
+    const cones = COURSES.slalom.cones;
+    const cx = b.x - WM.centerToRear * Math.sin(b.phi);
+    const cd = b.d + WM.centerToRear * Math.cos(b.phi);
+    if (!r.slalomPass) r.slalomPass = [];
+    while (r.slalomPass.length < cones.length && cd >= cones[r.slalomPass.length].d) {
+      const i = r.slalomPass.length;
+      const grp = cones[i];
+      const side = cx > grp.x ? 1 : -1;      // +1: 묶음 오른쪽, −1: 묶음 왼쪽
+      const expect = -grp.side;               // 1·3·5번째(왼쪽에 치우친 묶음)는 오른쪽, 2·4번째(오른쪽 묶음)는 왼쪽
+      const ok = side === expect;
+      r.slalomPass.push({ i, side, expect, ok, d: grp.d, x: +cx.toFixed(2) });
+      if (!ok) {
+        this.slalomOrderViolation(i);
+        return;
+      }
+    }
+  }
+
+  slalomOrderViolation(i) {
+    const r = this.run;
+    if (!r || r.finished) return;
+    const b = this.bike;
+    const grp = COURSES.slalom.cones[i];
+    const reason = '진로 미전환 (과제 미이행)';
+    const cx = b.x - WM.centerToRear * Math.sin(b.phi);
+    // 감점 지점 지도·핀 목록에 위반 콘 위치를 찍는다
+    const idx = r.penalties.length;
+    r.penalties.push({ reason, course: 'slalom', t: +r.t.toFixed(2), x: +cx.toFixed(2), d: grp.d, idx });
+    try {
+      const pin = createPenaltyPin(cx, grp.d, idx + 1);
+      this.pinGroup.add(pin);
+    } catch (e) { /* optional */ }
+    if (this.callbacks.onWarning) this.callbacks.onWarning({ reason, cone: i + 1, course: 'slalom' });
+    this.disqualify(reason);
   }
 
   // ---------- 시각 갱신 ----------
