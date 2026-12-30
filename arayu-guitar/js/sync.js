@@ -25,7 +25,7 @@
   }
   function validateUrl(url) {
     url = trimSlash(url) || DEFAULT_URL; /* v6: 비어 있으면 기본 주소 */
-    if (url.length > 300 || !HTTPS_URL.test(url)) return { ok: false, error: '주소는 https:// 로 시작하는 Firebase RTDB 주소여야 해요.' };
+    if (url.length > 300 || !HTTPS_URL.test(url)) return { ok: false, error: '가족 공유 주소는 https:// 로 시작해야 해요.' };
     return { ok: true, url: url };
   }
 
@@ -102,15 +102,15 @@
     }).then(function (res) {
       clearTimeout(timer);
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) throw makeErr('가족 방에 들어갈 권한이 없어요. Firebase 규칙의 arayu_guitar_v1 > rooms 읽기·쓰기가 허용되어 있는지, 방 코드가 영문·숫자 6~12자인지 확인해 주세요.', true);
-        throw makeErr('가족 방 응답 오류 (' + res.status + ')', true);
+        if (res.status === 401 || res.status === 403) throw makeErr('가족 방에 들어갈 수 없어요. 방 코드가 영문·숫자 6~12자인지 확인하고, 그래도 안 되면 아빠에게 물어봐 주세요.', true);
+        throw makeErr('가족 방에서 대답이 없어요 (' + res.status + ')', true);
       }
       return res.text();
     }).catch(function (e) {
       clearTimeout(timer);
       if (e && e.friendly) throw e;
       if (e && e.name === 'AbortError') throw makeErr('가족 방 응답이 늦어요. 인터넷 연결을 확인하고 다시 해 주세요.', true);
-      throw makeErr('가족 방에 연결하지 못했어요. 인터넷 연결과 Firebase RTDB 주소를 확인해 주세요.', true);
+      throw makeErr('가족 방에 연결하지 못했어요. 인터넷 연결과 가족 공유 주소를 확인해 주세요.', true);
     });
   }
 
@@ -183,7 +183,7 @@
     if (syncBusy) return syncBusy;
     syncBusy = doSync({ room: vr.room, url: vu.url }).then(function (r) { syncBusy = null; return r; }, function (e) {
       syncBusy = null;
-      var msg = (e && e.friendly) ? e.message : ('가족 방과 동기화하지 못했어요: ' + ((e && e.message) || e));
+      var msg = (e && e.friendly) ? e.message : ('가족 방과 주고받지 못했어요: ' + ((e && e.message) || e));
       return { ok: false, error: msg };
     });
     return syncBusy;
@@ -191,7 +191,7 @@
 
   function explainError(e) {
     if (e && e.friendly) return e.message;
-    return '가족 방과 동기화하지 못했어요: ' + ((e && e.message) || String(e || '')) + ' (인터넷 연결 · Firebase RTDB 주소 · 읽기/쓰기 규칙을 확인해 주세요)';
+    return '가족 방과 주고받지 못했어요: ' + ((e && e.message) || String(e || '')) + ' (인터넷 연결과 가족 공유 주소를 확인해 주세요)';
   }
 
   Ara.Sync = {

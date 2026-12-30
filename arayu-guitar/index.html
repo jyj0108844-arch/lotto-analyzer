@@ -31,7 +31,7 @@
     <button class="btn accent" id="btnUpload" title="MP3 · WAV · M4A · OGG (드래그해서 놓아도 돼요)">📁 노래 파일 올리기</button>
     <input type="file" id="fileInput" accept=".mp3,.wav,.m4a,.ogg,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/ogg,audio/*" hidden>
     <button class="btn" id="btnRec" title="5~180초 녹음하면 코드를 찾아 줘요">🎙️ 노래 들려주기</button>
-    <button class="btn" id="btnLoadJson" title="앱에서 내보낸 JSON 파일 불러오기">📥 분석 JSON 불러오기</button>
+    <button class="btn" id="btnLoadJson" title="다른 기기에서 저장한 코드표 파일이에요. 눌러서 열어요">📂 코드표 파일 열기</button>
     <input type="file" id="jsonInput" accept=".json,application/json" hidden>
     <button class="btn" id="btnDict">📖 코드 사전</button>
     <button class="btn" id="btnHelp" aria-label="도움말">❓</button>
@@ -131,7 +131,7 @@
     <span class="spacer"></span>
     <button class="btn video" id="btnVideoCtl" type="button">🎬 영상 모드</button>
     <button class="btn" id="btnEdit">✏️ 코드 편집</button>
-    <button class="btn" id="btnExport">📤 JSON 내보내기</button>
+    <button class="btn" id="btnExport" title="지금 코드표를 파일로 저장해요. 다른 기기에서 「코드표 파일 열기」로 열 수 있어요">💾 코드표 파일 저장</button>
   </div>
   <div class="row r4" aria-label="주법">
     <div class="grp" aria-label="주법 전환">
@@ -217,9 +217,10 @@
     <li>어려우면 <b>속도 0.5×</b>, 같은 곳만 반복하려면 <b>A 지정 → B 지정</b>.</li>
     <li><b>주법</b>을 골라서 연습해요: 아래 <b>주법</b>에서 <b>스트로크 · 쉬운 4다운 · 아르페지오</b>. 타브 위 <b>∏</b>는 아래로(다운), <b>V</b>는 위로(업) 긋기예요. 기호가 없는 칸은 <b>쉬는 박자</b>! 어려우면 <b>쉬운 주법</b>의 <b>4다운</b>부터 시작해요. (아르페지오는 한 줄씩 뜯어요)</li>
     <li>손이 아프면 <b>🤏 약식 운지</b>와 <b>💡 카포 추천</b>을 눌러 보세요.</li>
-    <li>올린 노래 · 녹음 · 분석 JSON은 <b>💾 내 연습곡</b>에 저절로 저장돼요. 위의 <b>💾 내 연습곡 (N)</b> 버튼에서 다시 열기 · 제목 바꾸기 · 삭제 · <b>공유(JSON)</b>을 할 수 있고, 바꾼 키 · 카포 · 주법 · 속도도 함께 기억해요. (이 기기 안에만 저장돼요)</li>
+    <li>위쪽 <b>📂 코드표 파일 열기</b>는 다른 기기에서 저장한 코드표 파일을 여는 버튼이에요. <b>💾 코드표 파일 저장</b>으로 코드표를 파일로 저장할 수 있어요.</li>
+    <li>올린 노래 · 녹음한 노래는 <b>💾 내 연습곡</b>에 저절로 저장돼요. 위의 <b>💾 내 연습곡 (N)</b> 버튼에서 다시 열기 · 제목 바꾸기 · 삭제 · <b>📤 코드표 보내기</b>를 할 수 있고, 바꾼 키 · 카포 · 주법 · 속도도 함께 기억해요. (이 기기 안에만 저장돼요)</li>
     <li><b>🎮 리듬 게임</b>을 켜고 <b>다운 스트로크(⊓) 타이밍</b>에 <b>J / Enter / 🎸 치기!</b>를 눌러요. 마이크로는 진짜 기타 소리로 판정해요.</li>
-    <li><b>🎬 영상 모드</b>를 누르면 유튜브 「하루한곡」처럼 <b>16:9 가로 화면</b>에서 통기타 위 <b>양손</b>이 코드를 잡고 줄을 긁는 모습이 보여요. 화면을 탭하면 <b>나가기 · 재생 · 주법 · 속도 · Capo · 리듬게임</b> 버튼이 나타나고 3초 뒤 사라져요. (폰은 가로로 돌리면 더 커요!)</li>
+    <li><b>🎬 영상 모드</b>를 누르면 유튜브 「하루한곡」처럼 <b>16:9 가로 화면</b>에서 통기타 위 <b>양손</b>이 코드를 잡고 줄을 긁는 모습이 보여요. 세로 화면에서는 위쪽 <b>🔄 가로로 크게 보기</b> 버튼을 누르면 폰을 돌리지 않아도 가로로 꽉 차게 커져요. 아래쪽 <b>▶ 재생 · ✕ 닫기</b> 버튼은 항상 보여요. 가로 화면을 탭하면 <b>✕ 닫기 · 재생 · 주법 · 속도 · Capo · 리듬게임</b> 버튼이 나타나고 3초 뒤 사라져요.</li>
     <li class="help-install">📲 <b>홈 화면에 추가</b>하면 진짜 앱처럼 열려요. 아이폰·아이패드는 사파리 아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>, 안드로이드는 크롬 오른쪽 위 <b>⋮</b> → <b>앱 설치</b>를 누르세요.<br>상단 QR 버튼으로 다른 폰·태블릿에서 바로 열 수 있어요.</li>
   </ol>
   <div class="dlg-btns"><button class="btn accent" id="helpClose">알겠어요!</button></div>
@@ -232,14 +233,14 @@
   <div id="libNote" class="note lib-note" hidden></div>
   <p class="lib-msg" id="libMsg" role="status" aria-live="polite"></p>
   <div class="lib-list" id="libList"></div>
-  <div class="sync-box" id="syncBox" aria-label="가족 방 동기화">
-    <div class="sync-head">👨‍👩‍👧 가족 방 동기화 <span class="hint">코드·설정만 주고받아요 · 음원(MP3)은 올라가지 않아요</span></div>
+  <div class="sync-box" id="syncBox" aria-label="가족 방 함께 쓰기">
+    <div class="sync-head">👨‍👩‍👧 가족 방 함께 쓰기 <span class="hint">코드표·설정만 주고받아요 · 노래 파일(MP3)은 올라가지 않아요</span></div>
     <div class="sync-fields">
       <label class="sync-f"><span>방 코드</span><input type="text" id="syncRoom" maxlength="12" placeholder="영문·숫자 6~12자" autocomplete="off" spellcheck="false"></label>
-      <label class="sync-f"><span>Firebase RTDB 주소</span><input type="url" id="syncUrl" placeholder="기본값 자동 입력됨" autocomplete="off" spellcheck="false"></label>
+      <label class="sync-f"><span>가족 공유 주소</span><input type="url" id="syncUrl" placeholder="기본 주소가 자동으로 들어 있어요" autocomplete="off" spellcheck="false"></label>
     </div>
     <div class="sync-acts">
-      <button class="btn accent small" id="syncNow" type="button">🔄 지금 동기화 (올리기/받기)</button>
+      <button class="btn accent small" id="syncNow" type="button">🔄 지금 주고받기 (올리기/받기)</button>
       <span class="hint" id="syncState" role="status" aria-live="polite"></span>
     </div>
   </div>
@@ -266,8 +267,12 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" title="눌러서 닫기" onclick="this.hidden=true" hidden></div>
 
-<!-- v5: 16:9 가로 영상 모드 (유튜브 하루한곡처럼 보며 따라 치기) -->
+<!-- v5: 16:9 가로 영상 모드 (유튜브 하루한곡처럼 보며 따라 치기) · v7: 세로 화면 버튼 바 + 가로로 강제 회전 -->
 <div id="videoMode" class="vm" hidden aria-label="영상 모드">
+  <!-- v7: 세로 화면 위쪽 — 항상 보이는 「가로로 크게 보기」 버튼 -->
+  <div class="vm-pbar vm-pbar-top" id="vmPbarTop">
+    <button class="vm-pbtn accent big" id="vmRotateTop" type="button">🔄 가로로 크게 보기</button>
+  </div>
   <div class="vm-frame">
     <div class="vm-stagewrap"><canvas id="vmStage" aria-label="통기타와 양손 애니메이션"></canvas></div>
     <div class="vm-bottom">
@@ -285,9 +290,21 @@
       </div>
     </div>
   </div>
-  <div class="vm-portrait" id="vmPortrait">📱 가로로 돌리면 영상처럼 크게 보여요!</div>
+  <!-- v7: 세로 화면 아래쪽 — 항상 보이는 재생 · 닫기 · 주법 · 속도 · Capo · 리듬게임 버튼 -->
+  <div class="vm-pbar vm-pbar-bottom" id="vmPbarBottom">
+    <div class="vm-prow">
+      <button class="vm-pbtn accent big" id="vmPlayBig" type="button">▶ 재생</button>
+      <button class="vm-pbtn big" id="vmExitBig" type="button">✕ 닫기</button>
+    </div>
+    <div class="vm-prow small">
+      <button class="vm-pbtn sm" id="vmStyleBig" type="button">🎸 주법: 스트로크 ▸</button>
+      <button class="vm-pbtn sm" id="vmRateBig" type="button">⏩ 속도 1.0× ▸</button>
+      <button class="vm-pbtn sm" id="vmCapoBig" type="button">Capo.0 ▸</button>
+      <button class="vm-pbtn sm" id="vmGameBig" type="button">🎮 리듬게임</button>
+    </div>
+  </div>
   <div class="vm-ovl" id="vmTopBar">
-    <button class="vm-btn" id="vmExit" type="button">◀ 나가기</button>
+    <button class="vm-btn" id="vmExit" type="button">✕ 닫기</button>
     <span class="vm-title" id="vmTitle"></span>
     <span class="spacer"></span>
     <span class="vm-hud" id="vmHud" hidden></span>
@@ -296,6 +313,7 @@
     <button class="vm-btn" id="vmRateBtn" type="button">⏩ 속도 1.0× ▸</button>
     <button class="vm-btn" id="vmCapoBtn" type="button">Capo.0 ▸</button>
     <button class="vm-btn" id="vmGameBtn" type="button">🎮 리듬게임</button>
+    <button class="vm-btn accent vm-rot-btn" id="vmRotBtn" type="button">🔄 세로로 보기</button>
   </div>
 </div>
 <div id="drop" class="dropzone" hidden>여기에 노래 파일을 놓으세요 🎵</div>

@@ -42,7 +42,7 @@
   function openDB() {
     if (dbPromise) return dbPromise;
     dbPromise = new Promise(function (resolve, reject) {
-      if (!hasIDB()) { reject(makeErr('이 브라우저에서는 저장소(IndexedDB)를 쓸 수 없어요. 아이폰 사파리 시크릿 모드라면 일반 창에서 열어 주세요.')); return; }
+      if (!hasIDB()) { reject(makeErr('이 브라우저에서는 저장할 수 없어요. 아이폰 사파리 시크릿 모드라면 일반 창에서 열어 주세요.')); return; }
       var req;
       try { req = root.indexedDB.open(DB_NAME, DB_VER); } catch (e) { reject(e); return; }
       req.onupgradeneeded = function () {

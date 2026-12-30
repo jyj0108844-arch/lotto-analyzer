@@ -1,4 +1,5 @@
-/* 아라유 기타 선생 - v5: 16:9 가로 영상 모드 + 통기타 위 2D 양손 애니메이션 (Canvas 2D, 외부 라이브러리 0) */
+/* 아라유 기타 선생 - v5: 16:9 가로 영상 모드 + 통기타 위 2D 양손 애니메이션 (Canvas 2D, 외부 라이브러리 0)
+ * v7: 세로 화면에서 항상 보이는 버튼 바 · 「🔄 가로로 크게 보기」를 누르면 화면 회전이 안 되는 폰에서도 CSS 90° 회전으로 꽉 채움 · 안내 토스트 중복 제거 */
 (function (root) {
   'use strict';
   var Ara = root.Ara = root.Ara || {};
@@ -17,6 +18,7 @@
   var LH = { cur: null, anim: null, entry: null };
   var RH = { y: 0, inited: false, lastNow: 0, lastDir: 'D' };
   var lastRate = -1, lastGameOn = null;
+  var forcedRot = false; /* v7: 화면 회전 잠금·iOS 등으로 가로 고정이 안 될 때 CSS 90° 회전 중인지 */
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function lerp(a, b, t) { return a + (b - a) * t; }
@@ -37,7 +39,9 @@
   function init(apiObj) {
     api = apiObj;
     ['videoMode', 'vmStage', 'vmTab', 'vmCur', 'vmNext', 'vmCapo', 'vmStyle', 'vmTopBar', 'vmExit', 'vmPlay', 'vmStyleBtn',
-      'vmRateBtn', 'vmCapoBtn', 'vmGameBtn', 'vmTitle', 'vmHud'].forEach(function (id) { el[id] = document.getElementById(id); });
+      'vmRateBtn', 'vmCapoBtn', 'vmGameBtn', 'vmTitle', 'vmHud',
+      'vmPbarTop', 'vmPbarBottom', 'vmRotateTop', 'vmPlayBig', 'vmExitBig', 'vmStyleBig', 'vmRateBig', 'vmCapoBig', 'vmGameBig', 'vmRotBtn'
+    ].forEach(function (id) { el[id] = document.getElementById(id); });
     stageCv = el.vmStage; sctx = stageCv.getContext('2d');
     tabCv = el.vmTab; tctx = tabCv.getContext('2d');
 
@@ -47,8 +51,19 @@
     el.vmRateBtn.addEventListener('click', function (e) { e.stopPropagation(); cycleRate(); });
     el.vmCapoBtn.addEventListener('click', function (e) { e.stopPropagation(); cycleCapo(); });
     el.vmGameBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleGame(); });
+    /* v7: 세로 화면 위·아래 버튼 바 + 가로로 강제 회전 */
+    if (el.vmRotateTop) el.vmRotateTop.addEventListener('click', function (e) { e.stopPropagation(); goLandscape(); });
+    if (el.vmRotBtn) el.vmRotBtn.addEventListener('click', function (e) { e.stopPropagation(); leaveForcedRotate(); });
+    if (el.vmPlayBig) el.vmPlayBig.addEventListener('click', function (e) { e.stopPropagation(); api.togglePlay(); });
+    if (el.vmExitBig) el.vmExitBig.addEventListener('click', function (e) { e.stopPropagation(); exit(); });
+    if (el.vmStyleBig) el.vmStyleBig.addEventListener('click', function (e) { e.stopPropagation(); cycleStyle(); });
+    if (el.vmRateBig) el.vmRateBig.addEventListener('click', function (e) { e.stopPropagation(); cycleRate(); });
+    if (el.vmCapoBig) el.vmCapoBig.addEventListener('click', function (e) { e.stopPropagation(); cycleCapo(); });
+    if (el.vmGameBig) el.vmGameBig.addEventListener('click', function (e) { e.stopPropagation(); toggleGame(); });
     el.videoMode.addEventListener('click', function (e) {
       if (e.target.closest('button')) return;
+      if (forcedRot) { toggleOverlay(); return; }
+      try { if (root.matchMedia && root.matchMedia('(orientation: portrait)').matches) return; } catch (err) { }
       toggleOverlay();
     });
     var aud = api.getAudio();
@@ -59,8 +74,56 @@
       if (!VM.active) return;
       if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); exit(); }
     });
-    root.addEventListener('resize', function () { if (VM.active) { geo = null; } });
-    root.addEventListener('orientationchange', function () { if (VM.active) { geo = null; } });
+    root.addEventListener('resize', onViewportChange);
+    root.addEventListener('orientationchange', onViewportChange);
+  }
+
+  /* ---------- v7: 가로로 강제 회전 / 세로로 되돌리기 ---------- */
+  function isPortrait() {
+    try { return !!(root.matchMedia && root.matchMedia('(orientation: portrait)').matches); } catch (e) { return false; }
+  }
+  function setForcedRotate(on) {
+    if (!VM.active) return;
+    forcedRot = !!on;
+    el.videoMode.classList.toggle('rot', forcedRot);
+    geo = null;
+    try { root.scrollTo(0, 0); } catch (e) { }
+  }
+  /* 「🔄 가로로 크게 보기」: (1) 전체화면 + 화면 가로 고정을 시도하고, (2) 안 되면(회전 잠금·iOS 등) CSS 90° 회전 */
+  function goLandscape() {
+    if (!VM.active) return;
+    var rootEl = document.documentElement;
+    var fs = null;
+    try {
+      if (!document.fullscreenElement && rootEl.requestFullscreen) fs = rootEl.requestFullscreen({ navigationUI: 'hide' });
+    } catch (e) { fs = null; }
+    Promise.resolve(fs).catch(function () { return null; }).then(function () {
+      var lock = null;
+      try {
+        if (!forcedRot && root.screen && screen.orientation && typeof screen.orientation.lock === 'function') lock = screen.orientation.lock('landscape');
+      } catch (e) { lock = null; }
+      return Promise.resolve(lock).catch(function () { return null; });
+    }).then(function () {
+      setTimeout(function () {
+        if (!VM.active) return;
+        if (isPortrait()) setForcedRotate(true); /* 화면이 실제로 가로로 안 돌아갔으면 CSS 로 90° 회전 */
+        showOverlay();
+      }, 260);
+    });
+  }
+  /* 「🔄 세로로 보기」: 강제 회전을 풀고 세로 화면 버튼 바로 돌아가요 */
+  function leaveForcedRotate() {
+    if (!VM.active) return;
+    setForcedRotate(false);
+    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch (e) { }
+    try { if (root.screen && screen.orientation && typeof screen.orientation.unlock === 'function') screen.orientation.unlock(); } catch (e) { }
+    hideOverlay();
+  }
+  function onViewportChange() {
+    if (!VM.active) return;
+    geo = null;
+    /* 진짜로 폰이 가로로 돌아갔으면 CSS 회전은 풀고 네이티브 가로 화면으로 */
+    if (forcedRot && !isPortrait()) { forcedRot = false; el.videoMode.classList.remove('rot'); }
   }
 
   function showOverlay() {
@@ -78,12 +141,16 @@
 
   function updatePlayBtn() {
     var aud = api.getAudio();
-    el.vmPlay.textContent = aud.paused ? '▶ 재생' : '⏸ 일시정지';
+    var txt = aud.paused ? '▶ 재생' : '⏸ 일시정지';
+    el.vmPlay.textContent = txt;
+    if (el.vmPlayBig) el.vmPlayBig.textContent = txt;
   }
   function updateStyleBtn() {
     var S = api.getS();
     var st = api.STYLES[S.style] || api.STYLES.strum;
-    el.vmStyleBtn.textContent = '🎸 주법: ' + st.badge + ' ▸';
+    var txt = '🎸 주법: ' + st.badge + ' ▸';
+    el.vmStyleBtn.textContent = txt;
+    if (el.vmStyleBig) el.vmStyleBig.textContent = txt;
   }
   function cycleStyle() {
     var S = api.getS();
@@ -117,20 +184,13 @@
     LH = { cur: null, anim: null, entry: null };
     RH.inited = false; RH.lastDir = 'D';
     lastRate = -1; lastGameOn = null;
+    forcedRot = false; el.videoMode.classList.remove('rot');
     vmT = api.getAudio().currentTime; lastNow = performance.now();
     updatePlayBtn();
+    updateStyleBtn();
+    /* v7: 전역 안내 토스트(이전 화면의 토스트)를 숨겨서 기타 지판 위에 겹치지 않게 */
+    try { if (api.hideToast) api.hideToast(); else { var tt = document.getElementById('toast'); if (tt) tt.hidden = true; } } catch (e) { }
     showOverlay();
-    var portrait = false;
-    try { portrait = !!(root.matchMedia && root.matchMedia('(orientation: portrait)').matches); } catch (e) { }
-    if (portrait) {
-      api.toast('📱 가로로 돌리면 영상처럼 크게 보여요!', 3600);
-      try {
-        if (root.screen && screen.orientation && typeof screen.orientation.lock === 'function') {
-          var pr = screen.orientation.lock('landscape');
-          if (pr && typeof pr.catch === 'function') pr.catch(function () { });
-        }
-      } catch (e) { }
-    }
   }
 
   function exit() {
@@ -140,6 +200,10 @@
     document.body.classList.remove('video-on');
     clearTimeout(ovlTimer); ovlShown = false;
     el.videoMode.classList.remove('ovl');
+    forcedRot = false; el.videoMode.classList.remove('rot');
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
+    } catch (e) { }
     try {
       if (root.screen && screen.orientation && typeof screen.orientation.unlock === 'function') screen.orientation.unlock();
     } catch (e) { }
@@ -180,8 +244,8 @@
     if (!geo) {
       dpr = Math.min(2, root.devicePixelRatio || 1);
     }
-    var rect = stageCv.getBoundingClientRect();
-    var w = Math.round(rect.width), h = Math.round(rect.height);
+    /* v7: CSS 90° 회전(rot) 중에도 실제 캔버스 크기를 얻도록 회전 전 레이아웃 크기(clientWidth/Height)를 씀 */
+    var w = Math.round(stageCv.clientWidth || 0), h = Math.round(stageCv.clientHeight || 0);
     if (w < 10 || h < 10) return;
     if (geo && geo.w === w && geo.h === h) return;
     dpr = Math.min(2, root.devicePixelRatio || 1);
@@ -896,6 +960,7 @@
     el.vmStyle.textContent = st.badge;
     el.vmStyle.className = 'style-badge' + (S.style === 'arp' ? ' arp' : (S.style === 'strum' ? '' : ' easy'));
     el.vmCapoBtn.textContent = 'Capo.' + S.capo + ' ▸';
+    if (el.vmCapoBig) el.vmCapoBig.textContent = 'Capo.' + S.capo + ' ▸';
     updateStyleBtn();
     el.vmTitle.textContent = S.song.title;
   }
@@ -929,12 +994,18 @@
     stepHand(now);
 
     var rate = aud.playbackRate || 1;
-    if (rate !== lastRate) { lastRate = rate; el.vmRateBtn.textContent = '⏩ 속도 ' + rateLabel(rate) + ' ▸'; }
+    if (rate !== lastRate) {
+      lastRate = rate;
+      var rt = '⏩ 속도 ' + rateLabel(rate) + ' ▸';
+      el.vmRateBtn.textContent = rt;
+      if (el.vmRateBig) el.vmRateBig.textContent = rt;
+    }
     var G = api.getGame();
     if (G.on !== lastGameOn) {
       lastGameOn = G.on;
-      el.vmGameBtn.textContent = G.on ? '🎮 리듬게임 ON' : '🎮 리듬게임';
-      el.vmGameBtn.classList.toggle('on', !!G.on);
+      var gt = G.on ? '🎮 리듬게임 ON' : '🎮 리듬게임';
+      el.vmGameBtn.textContent = gt; el.vmGameBtn.classList.toggle('on', !!G.on);
+      if (el.vmGameBig) { el.vmGameBig.textContent = gt; el.vmGameBig.classList.toggle('on', !!G.on); }
     }
     if (G.on) { el.vmHud.hidden = false; el.vmHud.textContent = '🎮 점수 ' + G.score + ' · 콤보 ' + G.combo; }
     else if (!el.vmHud.hidden) el.vmHud.hidden = true;

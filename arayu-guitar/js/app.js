@@ -27,6 +27,7 @@
     var t = $('toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, ms || 3200);
   }
+  function hideToast() { clearTimeout(toastTimer); var t = $('toast'); if (t) t.hidden = true; }
   function banner(msg, keep) {
     var b = $('banner'); b.textContent = msg; b.hidden = !msg; if (msg && !keep) setTimeout(function () { b.hidden = true; }, 12000);
   }
@@ -35,9 +36,9 @@
 
   /* ---------- 곡 정리 / 재계산 ---------- */
   function normalizeSong(o) {
-    if (!o || !Array.isArray(o.chords) || !o.chords.length) throw new Error('코드 목록(chords)이 없어요.');
+    if (!o || !Array.isArray(o.chords) || !o.chords.length) throw new Error('코드가 하나도 없어요.');
     var chords = o.chords.map(function (c) {
-      if (c == null || typeof c.chord !== 'string' || !isFinite(+c.time)) throw new Error('코드 항목에 time(초)과 chord(이름)가 필요해요.');
+      if (c == null || typeof c.chord !== 'string' || !isFinite(+c.time)) throw new Error('코드마다 시작 시간과 코드 이름이 있어야 해요.');
       return { time: +c.time, duration: isFinite(+c.duration) ? +c.duration : 0, chord: c.chord, strum: (c.strum || 'DDUUDU') };
     }).sort(function (a, b) { return a.time - b.time; });
     var dur = isFinite(+o.duration) && +o.duration > 0 ? +o.duration : (chords[chords.length - 1].time + (chords[chords.length - 1].duration || 4));
@@ -718,7 +719,7 @@
   }
   function handleJSONText(text, nameHint) {
     var obj;
-    try { obj = JSON.parse(text); } catch (e) { toast('JSON 형식이 올바르지 않아요: ' + e.message, 5000); return false; }
+    try { obj = JSON.parse(text); } catch (e) { toast('코드표 파일을 읽지 못했어요. 코드표 파일이 맞는지 확인해 주세요.', 5000); return false; }
     var song;
     try { song = normalizeSong(obj); } catch (e) { toast('불러올 수 없어요: ' + e.message, 5000); return false; }
     var keepAudio = S.song && S.kind !== 'silent' && S.kind !== 'none' && aud.duration && isFinite(aud.duration) && Math.abs(aud.duration - song.duration) < 2.5;
@@ -729,10 +730,10 @@
       var kind = S.kind, di = S.demoIdx;
       S.song = song; S.shift = song.shift || 0; S.capo = song.capo || 0; S.autoCapo = false; S.loopA = S.loopB = null; S.loopOn = false;
       rebuild(); G.reset(); G.syncTo(aud.currentTime); S.kind = kind; S.demoIdx = di;
-      autosaveToLibrary(keepBlob, keepMime, '✅ JSON을 불러왔어요 (지금 소리 파일에 맞춰서)');
+      autosaveToLibrary(keepBlob, keepMime, '✅ 코드표 파일을 열었어요 (지금 소리 파일에 맞춰서)');
     } else {
       loadSong(song, { silent: true, kind: 'silent' });
-      autosaveToLibrary(null, '', '✅ JSON을 불러왔어요. 소리는 없이 타이머로 연습해요. (같은 노래 파일을 먼저 올린 뒤 JSON을 불러오면 소리와 함께 나와요)');
+      autosaveToLibrary(null, '', '✅ 코드표 파일을 열었어요. 소리는 없이 타이머로 연습해요. (같은 노래 파일을 먼저 올린 뒤 코드표 파일을 열면 소리와 함께 나와요)');
     }
     return true;
   }
@@ -746,7 +747,7 @@
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = (S.song.title.replace(/[\\/:*?"<>|]/g, '_') || 'chords') + '.json';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-    toast('📤 JSON을 저장했어요');
+    toast('💾 코드표 파일을 저장했어요');
   }
 
   /* 녹음 */
@@ -991,7 +992,7 @@
     } else {
       acts = '<button class="btn accent small lib-open" type="button">▶ 열기</button>'
         + (m.hasAudio ? '' : '<button class="btn small lib-audio" type="button" title="이 곡에 맞는 MP3 파일을 연결해요">🎵 MP3 연결</button>')
-        + '<button class="btn small lib-share" type="button" title="코드 파일(JSON)을 카톡 등으로 보내요">📤 공유(JSON)</button>'
+        + '<button class="btn small lib-share" type="button" title="코드표 파일을 카톡 등으로 보내요">📤 코드표 보내기</button>'
         + '<button class="btn small lib-rename" type="button">✏️ 제목 바꾸기</button>'
         + '<button class="btn small lib-del" type="button">🗑 삭제</button>';
     }
@@ -1005,7 +1006,7 @@
   function renderLibList() {
     var listEl = $('libList');
     if (!libCache.length) {
-      listEl.innerHTML = '<div class="lib-empty">아직 저장한 연습곡이 없어요.<br>🎵 <b>노래 파일 올리기</b> · 🎙️ <b>노래 들려주기</b> · 📥 <b>분석 JSON 불러오기</b> 를 하면 저절로 여기에 저장돼요!</div>';
+      listEl.innerHTML = '<div class="lib-empty">아직 저장한 연습곡이 없어요.<br>🎵 <b>노래 파일 올리기</b> · 🎙️ <b>노래 들려주기</b> · 📂 <b>코드표 파일 열기</b> 를 하면 저절로 여기에 저장돼요!</div>';
       return;
     }
     listEl.innerHTML = libCache.map(libItemHTML).join('');
@@ -1141,7 +1142,7 @@
       }
     }
     downloadBlob(blob, fname);
-    libSay('📤 「' + rec.title + '」 JSON 파일을 저장했어요. 카카오톡 등으로 보내면 친구가 「분석 JSON 불러오기」로 열 수 있어요!');
+    libSay('📤 「' + rec.title + '」 코드표 파일을 저장했어요. 카카오톡 등으로 보내면 친구가 「📂 코드표 파일 열기」로 열 수 있어요!');
   }
 
   /* 코드만 있는 곡(다른 기기에서 받은 곡)에 MP3 한 번 연결하기 */
@@ -1175,9 +1176,9 @@
   function updateSyncHint() {
     var el = $('syncState'); if (!el) return;
     var cfg = SY.getConfig();
-    if (!SY.isConfigured()) { el.textContent = '아직 설정 전이에요. 방 코드를 넣으면 저절로 동기화돼요.'; el.classList.remove('err'); return; }
+    if (!SY.isConfigured()) { el.textContent = '아직 설정 전이에요. 방 코드를 넣으면 저절로 주고받아요.'; el.classList.remove('err'); return; }
     var last = SY.getLastSync();
-    el.textContent = '가족 방 「' + cfg.room + '」 연결됨' + (last ? ' · 마지막 동기화 ' + fmtSaved(last) : '');
+    el.textContent = '가족 방 「' + cfg.room + '」 연결됨' + (last ? ' · 마지막으로 주고받은 때 ' + fmtSaved(last) : '');
     el.classList.remove('err');
   }
   async function runSync(opts) {
@@ -1187,15 +1188,15 @@
     if (!vu.ok) { syncSay(vu.error, true); return { ok: false, error: vu.error }; }
     var saved = SY.setConfig(vr.room, vu.url);
     if (!saved.ok) { syncSay(saved.error, true); return saved; }
-    if (syncRunning) return { ok: false, error: '이미 동기화 중이에요' };
+    if (syncRunning) return { ok: false, error: '이미 주고받는 중이에요' };
     syncRunning = true;
-    syncSay('🔄 가족 방과 동기화하는 중…');
+    syncSay('🔄 가족 방과 주고받는 중…');
     try {
       var r = await SY.syncNow();
-      if (!r.ok) { syncSay(r.error || '동기화하지 못했어요.', true); return r; }
+      if (!r.ok) { syncSay(r.error || '가족 방과 주고받지 못했어요.', true); return r; }
       await refreshLibrary();
       var msg = (r.pulled > 0 || r.pushed > 0)
-        ? '🔄 동기화 완료 — 올림 ' + r.pushed + '곡 · 받음 ' + r.pulled + '곡'
+        ? '🔄 주고받기 완료 — 올림 ' + r.pushed + '곡 · 받음 ' + r.pulled + '곡'
         : '🔄 이미 최신이에요 — 바뀐 곡이 없어요';
       if (r.pulled > 0) {
         if (S.libraryId && r.updatedIds && r.updatedIds.indexOf(S.libraryId) >= 0) await openLibrarySong(S.libraryId, true);
@@ -1360,6 +1361,7 @@
     setRate: setRate,
     setGame: function (on) { setGame(!!on); },
     toast: toast,
+    hideToast: hideToast,
     STYLES: STYLES
   });
   if (isFile) banner('📂 index.html을 직접 열었어요. 데모 · 파일 올리기 · 코드 편집은 되지만, 마이크는 "실행하기.bat"으로 열어 주세요.', true);
@@ -1368,7 +1370,7 @@
   /* 가족 방 동기화가 설정돼 있으면 앱을 열 때 저절로 받아와요 */
   if (SY && SY.isConfigured()) setTimeout(function () { runSync({ quiet: true, auto: true }); }, 900);
 
-  window.AraApp = { S: S, aud: aud, exportObj: exportObj, handleJSONText: handleJSONText, loadDemo: loadDemo, rebuild: rebuild, seek: seek, setRate: setRate, setStyle: setStyle, setCapo: function (n) { S.capo = clamp(+n || 0, 0, 7); S.autoCapo = false; if (S.song) rebuild(); }, STYLES: STYLES, cardHTML: cardHTML, diagramSVG: diagramSVG, toast: toast, openVideoMode: openVideoMode, handleAudioFile: handleAudioFile, handleRecordedBlob: handleRecordedBlob, segAt: segAt, setGame: setGame, doTap: doTap, togglePlay: togglePlay, openLibrary: openLibrary, openLibrarySong: openLibrarySong, autosaveToLibrary: autosaveToLibrary, refreshLibrary: refreshLibrary, runSync: runSync, currentSettings: currentSettings, shareSongJSON: shareSongJSON, scheduleLibSave: scheduleLibSave };
+  window.AraApp = { S: S, aud: aud, exportObj: exportObj, handleJSONText: handleJSONText, loadDemo: loadDemo, rebuild: rebuild, seek: seek, setRate: setRate, setStyle: setStyle, setCapo: function (n) { S.capo = clamp(+n || 0, 0, 7); S.autoCapo = false; if (S.song) rebuild(); }, STYLES: STYLES, cardHTML: cardHTML, diagramSVG: diagramSVG, toast: toast, hideToast: hideToast, openVideoMode: openVideoMode, handleAudioFile: handleAudioFile, handleRecordedBlob: handleRecordedBlob, segAt: segAt, setGame: setGame, doTap: doTap, togglePlay: togglePlay, openLibrary: openLibrary, openLibrarySong: openLibrarySong, autosaveToLibrary: autosaveToLibrary, refreshLibrary: refreshLibrary, runSync: runSync, currentSettings: currentSettings, shareSongJSON: shareSongJSON, scheduleLibSave: scheduleLibSave };
 })();
 
 

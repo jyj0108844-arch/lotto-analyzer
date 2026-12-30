@@ -1,6 +1,6 @@
 /* 아라유 기타 선생 - 서비스 워커 (오프라인 캐시 · 상대 경로 ./ 기준: 하위 폴더 배포에서도 동작) */
-/* v6: 기본 Firebase RTDB 주소(arayu_guitar_v1) 자동 입력 + 안내 문구 정리 */
-const CACHE = 'arayu-v6';
+/* v7: 쉬운 한글 문구(코드표 파일 열기/보내기) + 영상 모드 세로 버튼 바 · 가로로 강제 회전 */
+const CACHE = 'arayu-v7';
 const ASSETS = [
   './',
   './index.html',
