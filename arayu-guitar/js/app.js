@@ -1,7 +1,7 @@
 /* 아라의 기타 연습 - 화면 · 상태 · 타임라인 · 편집 · JSON · 입력(업로드/녹음/데모) */
 (function () {
   'use strict';
-  var A = window.Ara, C = A.Chords, AU = A.Audio, AN = A.Analyzer, G = A.Game;
+  var A = window.Ara, C = A.Chords, AU = A.Audio, AN = A.Analyzer, G = A.Game, LIB = A.Library, SY = A.Sync, VM = A.VideoMode;
   var $ = function (id) { return document.getElementById(id); };
   var FC = { 1: '#ffe600', 2: '#ff9a3c', 3: '#4fe3a1', 4: '#6db8ff' };
   var isFile = location.protocol === 'file:';
@@ -9,13 +9,14 @@
   var S = {
     song: null, kind: 'none', shift: 0, capo: 0, easy: true, flip: false, autoCapo: false, style: 'strum',
     loopA: null, loopB: null, loopOn: false, segs: [], events: [], diff: null, rec: null,
-    curIdx: -1, zoom: 1, demoIdx: -1, selRow: -1, drag: null, ended: false
+    curIdx: -1, zoom: 1, demoIdx: -1, selRow: -1, drag: null, ended: false, libraryId: null, autoVideo: true
   };
   var aud = new Audio();
   aud.preload = 'auto';
   function setPitchKeep() { aud.preservesPitch = true; aud.mozPreservesPitch = true; aud.webkitPreservesPitch = true; }
   setPitchKeep();
   var urlToRevoke = null, demoCache = {};
+  var curBlob = null, curAudioMime = '', libSaveTimer = 0, libRestoring = false;
 
   /* ---------- 작은 도우미 ---------- */
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -72,6 +73,7 @@
     S.curIdx = -1;
     updateStaticUI();
     renderEditTable();
+    scheduleLibSave();
   }
   function segAt(t) {
     var segs = S.segs, lo = 0, hi = segs.length - 1;
@@ -94,6 +96,7 @@
     $('capoSel').value = String(S.capo);
     $('keyText').textContent = (S.shift > 0 ? '+' : '') + S.shift;
     $('chkEasy').checked = S.easy;
+    if ($('chkAutoVideo')) $('chkAutoVideo').checked = !!S.autoVideo;
     $('chkAutoCapo').checked = S.autoCapo;
     var soundKey = C.transpose(S.song.key, S.shift);
     $('songMeta').innerHTML = '<b>' + esc(S.song.title) + '</b> · BPM ' + Math.round(S.song.bpm) + ' · 키 ' + esc(soundKey) + (S.kind === 'silent' ? ' · 🔇 소리 없이 타이머' : '');
@@ -285,8 +288,8 @@
     c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
     c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
   }
-  function tabNum(x, y, txt, col) {
-    var c = cx2, w = 20, h = 18;
+  function tabNum(c, x, y, txt, col) {
+    var w = 20, h = 18;
     c.fillStyle = 'rgba(21,13,7,.94)'; tabRoundRect(c, x - w / 2, y - h / 2 - 1, w, h, 4); c.fill();
     c.fillStyle = col; c.font = 'bold 15px "Malgun Gothic","맑은 고딕",sans-serif';
     c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -299,15 +302,19 @@
   function drawUpSym(c, x, y, w, h) { /* V : 위로(업) 스트로크 */
     c.beginPath(); c.moveTo(x - w / 2, y - h / 2); c.lineTo(x, y + h / 2); c.lineTo(x + w / 2, y - h / 2); c.stroke();
   }
-  function drawTab(t) {
-    var dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
-    if (!w || !h) return;
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-    var c = cx2; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  /* v5: 어떤 캔버스에든(본 화면 타브 / 영상 모드 타브) 그릴 수 있게 분리. cssH 가 262보다 작으면 비율을 줄여 그려요. */
+  function drawTabCore(c, cvEl, cssW, cssH, t) {
+    var dpr = window.devicePixelRatio || 1;
+    if (!cssW || !cssH) return;
+    var pw = Math.round(cssW * dpr), phh = Math.round(cssH * dpr);
+    if (cvEl.width !== pw || cvEl.height !== phh) { cvEl.width = pw; cvEl.height = phh; }
+    var scale = cssH < TAB_H ? cssH / TAB_H : 1;
+    var offY = scale === 1 ? (cssH - TAB_H) / 2 : 0;
+    var w = cssW / scale, h = TAB_H;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, pw, phh);
+    c.setTransform(dpr * scale, 0, 0, dpr * scale, 0, offY * dpr);
     if (!S.song) return;
-    var oy = Math.max(0, Math.round((h - TAB_H) / 2));
-    c.translate(0, oy);
-    var hFull = h; h = TAB_H; var tTop = -oy, tBot = hFull - oy;
+    var tTop = 0, tBot = h;
     var P = pps(), ph = Math.round(w * 0.2);
     function xAt(tt) { return ph + (tt - t) * P; }
     function tAt(x) { return t + (x - ph) / P; }
@@ -317,12 +324,12 @@
     if (S.drag && S.drag.type === 'select') { a = Math.min(S.drag.t0, S.drag.t1); b = Math.max(S.drag.t0, S.drag.t1); }
     if (a != null && b != null) {
       c.fillStyle = S.loopOn || (S.drag && S.drag.type === 'select') ? 'rgba(255,230,0,.16)' : 'rgba(255,255,255,.08)';
-      c.fillRect(xAt(a), tTop, xAt(b) - xAt(a), hFull);
-      c.fillStyle = '#ffe600'; c.fillRect(xAt(a) - 1, tTop, 3, hFull); c.fillRect(xAt(b) - 1, tTop, 3, hFull);
+      c.fillRect(xAt(a), tTop, xAt(b) - xAt(a), h);
+      c.fillStyle = '#ffe600'; c.fillRect(xAt(a) - 1, tTop, 3, h); c.fillRect(xAt(b) - 1, tTop, 3, h);
       c.font = 'bold 13px "Malgun Gothic",sans-serif'; c.textAlign = 'left'; c.fillText('A', xAt(a) + 5, 17);
       c.textAlign = 'right'; c.fillText('B', xAt(b) - 5, 17);
     } else if (a != null) {
-      c.fillStyle = '#ffe600'; c.fillRect(xAt(a) - 1, tTop, 3, hFull); c.font = 'bold 13px "Malgun Gothic"'; c.textAlign = 'left'; c.fillText('A', xAt(a) + 5, 17);
+      c.fillStyle = '#ffe600'; c.fillRect(xAt(a) - 1, tTop, 3, h); c.font = 'bold 13px "Malgun Gothic"'; c.textAlign = 'left'; c.fillText('A', xAt(a) + 5, 17);
     }
     // 눈금
     c.font = '12px "Malgun Gothic",sans-serif'; c.textAlign = 'center'; c.fillStyle = 'rgba(255,255,255,.55)';
@@ -400,7 +407,7 @@
           var nt = pat[j % 8];
           if (!nt) continue;
           var ny = ROW.tab0 + (5 - nt.str) * ROW.gap;
-          tabNum(x, ny, String(nt.fret), col);
+          tabNum(c, x, ny, String(nt.fret), col);
           c.strokeStyle = col; c.lineWidth = 2.6; c.lineCap = 'butt';
           c.beginPath(); c.moveTo(x, ny + 11); c.lineTo(x, ROW.beam1); c.stroke();
           stems.push({ x: x, j: j, beat: beatOf, col: col });
@@ -420,8 +427,8 @@
             for (var st = 0; st < 6; st++) {
               var fv = sg.entry ? sg.entry.frets[st] : -1;
               var nyy = ROW.tab0 + (5 - st) * ROW.gap;
-              if (fv < 0) tabNum(x, nyy, 'x', passed ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.42)');
-              else { tabNum(x, nyy, String(fv), numCol); lowY = nyy; lowCol = numCol; }
+              if (fv < 0) tabNum(c, x, nyy, 'x', passed ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.42)');
+              else { tabNum(c, x, nyy, String(fv), numCol); lowY = nyy; lowCol = numCol; }
             }
             c.strokeStyle = lowCol; c.lineWidth = 2.6; c.lineCap = 'butt';
             c.beginPath(); c.moveTo(x, lowY + 11); c.lineTo(x, ROW.beam1); c.stroke();
@@ -472,6 +479,9 @@
     c.beginPath(); c.moveTo(ph, tTop); c.lineTo(ph, tBot); c.stroke();
     c.fillStyle = '#ffe600'; c.beginPath(); c.moveTo(ph - 8, tTop); c.lineTo(ph + 8, tTop); c.lineTo(ph, tTop + 11); c.closePath(); c.fill();
     c.restore();
+  }
+  function drawTab(t) {
+    drawTabCore(cx2, cv, cv.clientWidth, cv.clientHeight, t);
   }
   function findNote(t) {
     var ns = G.notes, lo = 0, hi = ns.length - 1;
@@ -531,6 +541,7 @@
     aud.playbackRate = r; setPitchKeep();
     $('rate').value = r; $('rateText').textContent = r.toFixed(2) + '×';
     document.querySelectorAll('.q[data-rate]').forEach(function (b) { b.classList.toggle('on', Math.abs(+b.dataset.rate - r) < 0.001); });
+    scheduleLibSave();
   }
   function updateAB() {
     var t = 'A-B 없음', a = S.loopA, b = S.loopB;
@@ -568,11 +579,13 @@
     if (!tot) return;
     toast('🎉 끝! 점수 ' + G.score.toLocaleString('ko-KR') + ' · 최고 콤보 ' + G.maxCombo + ' · PERFECT ' + G.counts.PERFECT + ' / GOOD ' + G.counts.GOOD + ' / MISS ' + G.counts.MISS + ' · 등급 ' + G.grade(), 9000);
   }
-  function setGame(on) {
+  function setGame(on, quiet) {
     G.on = on; $('hud').hidden = !on; $('micTgl').hidden = !on; $('btnTap').hidden = !on;
+    if ($('chkGame')) $('chkGame').checked = !!on;
     document.body.classList.toggle('game', on);
-    if (on) { G.reset(); G.syncTo(aud.currentTime); G.onChange(); toast('🎮 ⊓ 모양(다운 스트로크) 타이밍에 J · Enter · 🎸 치기! 를 눌러요'); }
+    if (on) { G.reset(); G.syncTo(aud.currentTime); G.onChange(); if (!quiet) toast('🎮 ⊓ 모양(다운 스트로크) 타이밍에 J · Enter · 🎸 치기! 를 눌러요'); }
     else { if ($('chkMic').checked) { $('chkMic').checked = false; G.disableMic(); } }
+    scheduleLibSave();
   }
   function doTap() {
     if (!G.on) return;
@@ -593,7 +606,7 @@
     var d = duration();
     $('timeText').textContent = fmt(t) + ' / ' + fmt(d);
     if (!S.seeking) $('seek').value = d ? Math.round(clamp(t / d, 0, 1) * 1000) : 0;
-    drawTab(t);
+    if (VM && VM.active) VM.frame(t); else drawTab(t);
   }
 
   /* ---------- 곡 불러오기 ---------- */
@@ -604,6 +617,7 @@
   }
   function loadSong(obj, opts) {
     opts = opts || {};
+    clearTimeout(libSaveTimer); S.libraryId = null; curBlob = null; curAudioMime = '';
     var song = normalizeSong(obj);
     S.song = song; S.kind = opts.kind || 'file'; S.shift = song.shift || 0; S.capo = song.capo || 0; S.autoCapo = false;
     S.loopA = S.loopB = null; S.loopOn = false; S.ended = false;
@@ -629,6 +643,19 @@
       demoCache[i] = URL.createObjectURL(AU.wavBlob(r.samples, r.sampleRate));
     }
     loadSong(song, { url: demoCache[i], kind: 'demo', demoIdx: i });
+  }
+
+  /* ---------- v5: 영상 모드 진입 ---------- */
+  function openVideoMode() {
+    if (!S.song) { toast('먼저 데모 곡이나 노래를 불러와 주세요'); return; }
+    if (VM && VM.enter) VM.enter();
+  }
+  /* 음원 업로드·녹음·내 연습곡 열기 직후 옵션이 켜져 있으면 영상 모드로 바로 들어가요 */
+  function maybeAutoVideo() {
+    if (!S.autoVideo || !VM || !VM.enter) return;
+    setTimeout(function () {
+      if (S.autoVideo && VM && !VM.active && S.song) VM.enter();
+    }, 250);
   }
 
   /* ---------- 분석 진행 / 업로드 / 녹음 ---------- */
@@ -666,7 +693,8 @@
       loadSong(song, { url: URL.createObjectURL(file), own: true, kind: 'file' });
       var msg = '✅ 코드 ' + song.chords.length + '개를 찾았어요!';
       if (!song._info.bpmCertain) msg += ' (박자는 확실하지 않아서 90BPM으로 두었어요)';
-      toast(msg, 4500);
+      await autosaveToLibrary(file, guessMime(file), msg);
+      maybeAutoVideo();
     } catch (e) {
       if (e && e.message === 'cancelled') { closeAna(); toast('분석을 취소했어요.'); return; }
       anaError(friendly(e));
@@ -681,7 +709,8 @@
       var wav = AU.wavBlob(AU.toMono(buf), buf.sampleRate);
       closeAna();
       loadSong(song, { url: URL.createObjectURL(wav), own: true, kind: 'rec' });
-      toast('✅ 녹음에서 코드 ' + song.chords.length + '개를 찾았어요! (MP3 업로드가 더 정확해요)', 5000);
+      await autosaveToLibrary(wav, 'audio/wav', '✅ 녹음에서 코드 ' + song.chords.length + '개를 찾았어요! (MP3 업로드가 더 정확해요)');
+      maybeAutoVideo();
     } catch (e) {
       if (e && e.message === 'cancelled') { closeAna(); return; }
       anaError(friendly(e));
@@ -694,14 +723,16 @@
     try { song = normalizeSong(obj); } catch (e) { toast('불러올 수 없어요: ' + e.message, 5000); return false; }
     var keepAudio = S.song && S.kind !== 'silent' && S.kind !== 'none' && aud.duration && isFinite(aud.duration) && Math.abs(aud.duration - song.duration) < 2.5;
     if (!obj.title && nameHint) song.title = nameHint;
+    clearTimeout(libSaveTimer); S.libraryId = null;
+    var keepBlob = keepAudio ? curBlob : null, keepMime = keepAudio ? curAudioMime : '';
     if (keepAudio) {
       var kind = S.kind, di = S.demoIdx;
       S.song = song; S.shift = song.shift || 0; S.capo = song.capo || 0; S.autoCapo = false; S.loopA = S.loopB = null; S.loopOn = false;
       rebuild(); G.reset(); G.syncTo(aud.currentTime); S.kind = kind; S.demoIdx = di;
-      toast('✅ JSON을 불러왔어요 (지금 소리 파일에 맞춰서)');
+      autosaveToLibrary(keepBlob, keepMime, '✅ JSON을 불러왔어요 (지금 소리 파일에 맞춰서)');
     } else {
       loadSong(song, { silent: true, kind: 'silent' });
-      toast('✅ JSON을 불러왔어요. 소리는 없이 타이머로 연습해요. (같은 노래 파일을 먼저 올린 뒤 JSON을 불러오면 소리와 함께 나와요)', 7000);
+      autosaveToLibrary(null, '', '✅ JSON을 불러왔어요. 소리는 없이 타이머로 연습해요. (같은 노래 파일을 먼저 올린 뒤 JSON을 불러오면 소리와 함께 나와요)');
     }
     return true;
   }
@@ -846,6 +877,348 @@
     g.innerHTML = html;
   }
 
+  /* ---------- v4: 내 연습곡 저장소 (IndexedDB · 기기 안에서만 · 서버 전송 0건) ---------- */
+  var libCache = [], libUI = { editing: null, confirmDel: null }, attachTargetId = null;
+  var syncRunning = false, syncDebounce = 0;
+
+  function guessMime(file) {
+    if (file && file.type) return file.type;
+    var n = ((file && file.name) || '').toLowerCase();
+    if (/\.wav$/.test(n)) return 'audio/wav';
+    if (/\.m4a$/.test(n)) return 'audio/mp4';
+    if (/\.ogg$/.test(n)) return 'audio/ogg';
+    return 'audio/mpeg';
+  }
+  function fmtBytes(n) {
+    n = +n || 0;
+    if (n <= 0) return '0 B';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB';
+    if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+  function fmtSaved(ts) {
+    var d = new Date(+ts || Date.now()), p = function (x) { return (x < 10 ? '0' : '') + x; };
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function libSay(msg, isErr) {
+    var el = $('libMsg'); if (!el) return;
+    el.textContent = msg || '';
+    el.classList.toggle('err', !!isErr);
+  }
+  function syncSay(msg, isErr) {
+    var el = $('syncState'); if (!el) return;
+    el.textContent = msg || '';
+    el.classList.toggle('err', !!isErr);
+  }
+  function currentSettings() {
+    return {
+      keyShift: S.shift, capo: S.capo, autoCapo: !!S.autoCapo, easyFingering: !!S.easy,
+      playMode: G.on ? 'game' : 'normal', strumPreset: S.style,
+      speed: Math.round((aud.playbackRate || 1) * 100) / 100
+    };
+  }
+
+  /* 바꾼 코드·키·카포·주법·속도 등을 0.5초 뒤 자동 저장 (지금 열린 내 연습곡만) */
+  function scheduleLibSave() {
+    if (!S.libraryId || libRestoring) return;
+    clearTimeout(libSaveTimer);
+    libSaveTimer = setTimeout(function () {
+      libSaveTimer = 0;
+      if (!S.libraryId || !S.song) return;
+      LIB.update(S.libraryId, { title: S.song.title, songData: exportObj(), settings: currentSettings() }).catch(function (e) {
+        toast(e && e.friendly ? e.message : LIB.explainError(e), 8000);
+      });
+    }, 500);
+  }
+
+  /* 분석·녹음·JSON 완료 → 자동으로 내 연습곡에 저장 */
+  async function autosaveToLibrary(blob, mime, extraToast) {
+    clearTimeout(libSaveTimer); libSaveTimer = 0;
+    if (!S.song) return null;
+    var rec = {
+      title: S.song.title,
+      audioBlob: blob || null,
+      audioMime: blob ? (mime || blob.type || 'audio/mpeg') : '',
+      audioSize: blob ? (blob.size || 0) : 0,
+      songData: exportObj(),
+      settings: currentSettings()
+    };
+    try {
+      var saved = await LIB.save(rec);
+      S.libraryId = saved.id;
+      curBlob = blob || null; curAudioMime = saved.audioMime || '';
+      await refreshLibCount();
+      toast((extraToast ? extraToast + ' · ' : '') + '💾 내 연습곡에 저장했어요!', 5200);
+      return saved;
+    } catch (e) {
+      S.libraryId = null;
+      toast(e && e.friendly ? e.message : LIB.explainError(e), 9000);
+      return null;
+    }
+  }
+
+  async function refreshLibCount() {
+    try {
+      var items = await LIB.list();
+      $('libCount').textContent = String(items.length);
+      $('btnLibrary').classList.toggle('has', items.length > 0);
+      return items;
+    } catch (e) {
+      $('libCount').textContent = '0';
+      return null;
+    }
+  }
+
+  function libItemHTML(m) {
+    var st = m.settings || {};
+    var isCur = S.libraryId === m.id;
+    var editing = libUI.editing === m.id;
+    var confirming = libUI.confirmDel === m.id;
+    var styleLabel = (STYLES[st.strumPreset] && STYLES[st.strumPreset].badge) || '스트로크';
+    var setLine = '키 ' + ((st.keyShift > 0 ? '+' : '') + (st.keyShift || 0)) + ' · 카포 ' + (st.capo || 0)
+      + ' · ' + styleLabel + ' · ' + (+st.speed || 1).toFixed(2) + '×'
+      + (st.easyFingering === false ? ' · 정식 운지' : ' · 약식 운지')
+      + (st.playMode === 'game' ? ' · 리듬 게임' : '');
+    var nameHtml = editing
+      ? '<input type="text" class="lib-title-input" id="libTitleInput" maxlength="80" value="' + esc(m.title) + '" aria-label="곡 제목" autocomplete="off">'
+      : '<div class="lib-name">' + esc(m.title) + (isCur ? '<span class="lib-tag">지금 열림</span>' : '') + '</div>';
+    var acts;
+    if (editing) {
+      acts = '<button class="btn accent small lib-save" type="button">저장</button><button class="btn small lib-cancel" type="button">취소</button>';
+    } else if (confirming) {
+      acts = '<span class="lib-confirm">정말 지울까요?<button class="btn small danger lib-del-yes" type="button">삭제</button><button class="btn small lib-del-no" type="button">취소</button></span>';
+    } else {
+      acts = '<button class="btn accent small lib-open" type="button">▶ 열기</button>'
+        + (m.hasAudio ? '' : '<button class="btn small lib-audio" type="button" title="이 곡에 맞는 MP3 파일을 연결해요">🎵 MP3 연결</button>')
+        + '<button class="btn small lib-share" type="button" title="코드 파일(JSON)을 카톡 등으로 보내요">📤 공유(JSON)</button>'
+        + '<button class="btn small lib-rename" type="button">✏️ 제목 바꾸기</button>'
+        + '<button class="btn small lib-del" type="button">🗑 삭제</button>';
+    }
+    return '<div class="lib-item' + (isCur ? ' cur' : '') + '" data-id="' + esc(m.id) + '">'
+      + '<div class="lib-main">' + nameHtml
+      + '<div class="lib-meta">BPM ' + Math.round(m.bpm || 0) + ' · 키 ' + esc(m.key || '-') + ' · 코드 ' + (m.chordCount || 0) + '개'
+      + ' · ' + (m.hasAudio ? '🎵 ' + fmtBytes(m.audioSize) : '🔇 코드만 (음원 없음)') + ' · ' + fmtSaved(m.updatedAt || m.createdAt) + ' 저장</div>'
+      + '<div class="lib-set">' + esc(setLine) + '</div>'
+      + '</div><div class="lib-acts">' + acts + '</div></div>';
+  }
+  function renderLibList() {
+    var listEl = $('libList');
+    if (!libCache.length) {
+      listEl.innerHTML = '<div class="lib-empty">아직 저장한 연습곡이 없어요.<br>🎵 <b>노래 파일 올리기</b> · 🎙️ <b>노래 들려주기</b> · 📥 <b>분석 JSON 불러오기</b> 를 하면 저절로 여기에 저장돼요!</div>';
+      return;
+    }
+    listEl.innerHTML = libCache.map(libItemHTML).join('');
+    if (libUI.editing) { var inp = $('libTitleInput'); if (inp) { inp.focus(); try { inp.select(); } catch (e) { } } }
+  }
+  async function refreshLibrary() {
+    var note = $('libNote'); note.hidden = true;
+    try { libCache = await LIB.list(); }
+    catch (e) {
+      libCache = [];
+      $('libCount').textContent = '0';
+      $('libSub').textContent = '';
+      note.hidden = false; note.textContent = LIB.explainError(e);
+      $('libList').innerHTML = '<div class="lib-empty">저장된 목록을 불러오지 못했어요.</div>';
+      return;
+    }
+    $('libCount').textContent = String(libCache.length);
+    $('btnLibrary').classList.toggle('has', libCache.length > 0);
+    $('libSub').textContent = '· ' + libCache.length + '곡';
+    renderLibList();
+    updateStorage();
+  }
+  async function updateStorage() {
+    var el = $('libStorage'); if (!el) return;
+    el.textContent = '용량 확인 중…';
+    var est = await LIB.estimateStorage();
+    if (est.supported && est.quota) el.textContent = '이 앱이 쓰는 공간 약 ' + fmtBytes(est.usage) + ' · 브라우저 남은 공간 약 ' + fmtBytes(est.available);
+    else el.textContent = '남은 저장 공간은 이 브라우저에서 볼 수 없어요';
+  }
+
+  function openLibrary() {
+    libUI.editing = null; libUI.confirmDel = null;
+    libSay('');
+    loadSyncForm();
+    refreshLibrary();
+    var dlg = $('libDlg');
+    if (!dlg.open) { if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', ''); }
+  }
+  function closeLibrary() {
+    var dlg = $('libDlg'); if (!dlg.open) return;
+    libUI.editing = null; libUI.confirmDel = null;
+    if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+  }
+
+  /* 저장해 둔 곡 열기 → 오디오 Blob + 코드 + 설정 그대로 복원 */
+  async function openLibrarySong(id, keepOpen) {
+    var rec;
+    try { rec = await LIB.get(id); }
+    catch (e) { var em = LIB.explainError(e); libSay(em, true); if (!$('libDlg').open) toast(em, 8000); return false; }
+    if (!rec) { libSay('저장된 곡을 찾을 수 없어요. 목록을 새로 고쳐요.', true); refreshLibrary(); return false; }
+    clearTimeout(libSaveTimer); libSaveTimer = 0;
+    libRestoring = true;
+    try {
+      var sd = rec.songData;
+      if (!sd || !Array.isArray(sd.chords) || !sd.chords.length) throw new Error('저장된 코드 정보가 없어요.');
+      if (rec.audioBlob) loadSong(sd, { url: URL.createObjectURL(rec.audioBlob), own: true, kind: 'file' });
+      else loadSong(sd, { silent: true, kind: 'silent' });
+      S.song.title = rec.title || S.song.title;
+      var st = rec.settings || {};
+      S.shift = clamp(parseInt(st.keyShift, 10) || 0, -6, 6);
+      S.capo = clamp(parseInt(st.capo, 10) || 0, 0, 7);
+      S.autoCapo = !!st.autoCapo;
+      S.easy = st.easyFingering !== false;
+      S.style = STYLES[st.strumPreset] ? st.strumPreset : 'strum';
+      setRate(isFinite(+st.speed) ? +st.speed : 1);
+      rebuild();
+      setGame(st.playMode === 'game', true);
+      S.libraryId = rec.id;
+      curBlob = rec.audioBlob || null; curAudioMime = rec.audioMime || '';
+      aud.currentTime = 0;
+    } catch (e) {
+      libRestoring = false;
+      var msg = '열지 못했어요: ' + ((e && e.message) || e);
+      libSay(msg, true); toast(msg, 7000);
+      return false;
+    }
+    libRestoring = false;
+    if (!keepOpen) { closeLibrary(); toast('💾 「' + rec.title + '」을(를) 열었어요 — 저장해 둔 설정 그대로 불러왔어요!', 4200); maybeAutoVideo(); }
+    else { await refreshLibrary(); libSay('💾 「' + rec.title + '」을(를) 다시 불러왔어요.'); }
+    return true;
+  }
+
+  async function renameLibrarySong(id, name) {
+    name = String(name || '').trim().slice(0, 80);
+    if (!name) { libSay('제목을 입력해 주세요.', true); return; }
+    try {
+      await LIB.update(id, { title: name });
+      if (S.libraryId === id && S.song) { S.song.title = name; updateStaticUI(); }
+      libUI.editing = null;
+      await refreshLibrary();
+      libSay('✏️ 제목을 「' + name + '」으로 바꿨어요.');
+    } catch (e) { libSay(LIB.explainError(e), true); }
+  }
+  async function deleteLibrarySong(id) {
+    var hit = libCache.filter(function (m) { return m.id === id; })[0];
+    var name = (hit && hit.title) || '곡';
+    try {
+      await LIB.remove(id);
+      if (S.libraryId === id) { S.libraryId = null; clearTimeout(libSaveTimer); libSaveTimer = 0; }
+      libUI.confirmDel = null;
+      await refreshLibrary();
+      libSay('🗑 「' + name + '」을(를) 내 연습곡에서 지웠어요.');
+    } catch (e) { libSay(LIB.explainError(e), true); }
+  }
+
+  function downloadBlob(blob, filename) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename || 'chords.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+  }
+  /* 공유(JSON): 카톡 파일 공유(Web Share) → 안 되면 JSON 파일 저장으로 내려와요 */
+  async function shareSongJSON(id) {
+    var rec;
+    try { rec = await LIB.get(id); } catch (e) { libSay(LIB.explainError(e), true); return; }
+    if (!rec || !rec.songData) { libSay('공유할 곡 정보를 찾지 못했어요.', true); return; }
+    var sd = rec.songData;
+    var obj = {
+      title: rec.title, bpm: Math.round(sd.bpm * 100) / 100, key: sd.key, capo: sd.capo,
+      duration: sd.duration, chords: sd.chords, shift: sd.shift, settings: rec.settings
+    };
+    var fname = (String(rec.title || 'chords').replace(/[\\/:*?"<>|]/g, '_') || 'chords') + '.json';
+    var blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    var file = null;
+    try { file = new File([blob], fname, { type: 'application/json' }); } catch (e) { file = null; }
+    if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: rec.title, text: '아라유 기타 선생 코드 파일 (' + rec.title + ')' });
+        libSay('📤 「' + rec.title + '」 코드 파일을 공유했어요!');
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        /* 공유 창을 못 열면 파일 저장으로 넘어가요 */
+      }
+    }
+    downloadBlob(blob, fname);
+    libSay('📤 「' + rec.title + '」 JSON 파일을 저장했어요. 카카오톡 등으로 보내면 친구가 「분석 JSON 불러오기」로 열 수 있어요!');
+  }
+
+  /* 코드만 있는 곡(다른 기기에서 받은 곡)에 MP3 한 번 연결하기 */
+  async function attachAudioToSong(id, file) {
+    libSay('🎵 MP3를 확인하는 중…');
+    try {
+      var ab = await file.arrayBuffer();
+      var buf = await AU.decodeArrayBuffer(ab);
+      var full = await LIB.get(id);
+      if (!full) { libSay('저장된 곡을 찾지 못했어요.', true); return; }
+      var dur = +full.songData.duration || 0;
+      if (isFinite(buf.duration) && dur > 0 && Math.abs(buf.duration - dur) > 2.5) {
+        libSay('🎵 이 MP3는 길이가 달라서 연결하지 않았어요. (저장된 곡 ' + fmt(dur) + ' · MP3 ' + fmt(buf.duration) + ') 길이가 맞는 파일을 골라 주세요.', true);
+        return;
+      }
+      await LIB.update(id, { audioBlob: file, audioMime: guessMime(file) });
+      if (S.libraryId === id) await openLibrarySong(id, true); else await refreshLibrary();
+      libSay('🎵 MP3를 연결했어요! 이제 소리와 함께 연습할 수 있어요.');
+    } catch (e) {
+      libSay('🎵 MP3를 연결하지 못했어요: ' + ((e && e.message) || e), true);
+    }
+  }
+
+  /* ---------- v4: 가족 방 코드 자동 동기화 (코드·설정만, 음원 X) ---------- */
+  function loadSyncForm() {
+    var cfg = SY.getConfig();
+    if ($('syncRoom')) $('syncRoom').value = cfg.room || '';
+    if ($('syncUrl')) $('syncUrl').value = cfg.url || '';
+    updateSyncHint();
+  }
+  function updateSyncHint() {
+    var el = $('syncState'); if (!el) return;
+    var cfg = SY.getConfig();
+    if (!SY.isConfigured()) { el.textContent = '아직 설정 전이에요. 방 코드와 주소를 넣으면 저절로 동기화돼요.'; el.classList.remove('err'); return; }
+    var last = SY.getLastSync();
+    el.textContent = '가족 방 「' + cfg.room + '」 연결됨' + (last ? ' · 마지막 동기화 ' + fmtSaved(last) : '');
+    el.classList.remove('err');
+  }
+  async function runSync(opts) {
+    opts = opts || {};
+    var vr = SY.validateRoom($('syncRoom').value), vu = SY.validateUrl($('syncUrl').value);
+    if (!vr.ok) { syncSay(vr.error, true); return { ok: false, error: vr.error }; }
+    if (!vu.ok) { syncSay(vu.error, true); return { ok: false, error: vu.error }; }
+    var saved = SY.setConfig(vr.room, vu.url);
+    if (!saved.ok) { syncSay(saved.error, true); return saved; }
+    if (syncRunning) return { ok: false, error: '이미 동기화 중이에요' };
+    syncRunning = true;
+    syncSay('🔄 가족 방과 동기화하는 중…');
+    try {
+      var r = await SY.syncNow();
+      if (!r.ok) { syncSay(r.error || '동기화하지 못했어요.', true); return r; }
+      await refreshLibrary();
+      var msg = (r.pulled > 0 || r.pushed > 0)
+        ? '🔄 동기화 완료 — 올림 ' + r.pushed + '곡 · 받음 ' + r.pulled + '곡'
+        : '🔄 이미 최신이에요 — 바뀐 곡이 없어요';
+      if (r.pulled > 0) {
+        if (S.libraryId && r.updatedIds && r.updatedIds.indexOf(S.libraryId) >= 0) await openLibrarySong(S.libraryId, true);
+        var notice = '다른 기기에서 코드만 불러왔어요 — 음원이 필요하면 MP3를 한 번 연결해 주세요';
+        syncSay(msg + ' · ' + notice);
+        libSay('📥 ' + notice);
+        if (!$('libDlg').open) toast('📥 ' + notice, 8000);
+      } else syncSay(msg);
+      return r;
+    } catch (e) {
+      var em = SY.explainError(e); syncSay(em, true); return { ok: false, error: em };
+    } finally { syncRunning = false; }
+  }
+  function onSyncFieldInput() {
+    clearTimeout(syncDebounce);
+    syncDebounce = setTimeout(function () {
+      var vr = SY.validateRoom($('syncRoom').value), vu = SY.validateUrl($('syncUrl').value);
+      if (!vr.ok || !vu.ok) return; /* 다 채워지면 저절로 동기화해요 */
+      var saved = SY.setConfig(vr.room, vu.url); if (!saved.ok) return;
+      if (!syncRunning) runSync({ quiet: true, auto: true });
+    }, 1200);
+  }
+
   /* ---------- 이벤트 연결 ---------- */
   function bind() {
     document.querySelectorAll('.demo').forEach(function (b) { b.addEventListener('click', function () { loadDemo(+b.dataset.demo); }); });
@@ -906,6 +1279,45 @@
     $('zoomIn').addEventListener('click', function () { S.zoom = clamp(S.zoom * 1.25, 0.5, 2.4); });
     $('zoomOut').addEventListener('click', function () { S.zoom = clamp(S.zoom / 1.25, 0.5, 2.4); });
 
+    /* v4: 내 연습곡 모달 + 가족 방 동기화 */
+    $('btnLibrary').addEventListener('click', openLibrary);
+    $('libClose').addEventListener('click', closeLibrary);
+    /* v5: 영상 모드 버튼 + 바로 보기 옵션 */
+    if ($('btnVideo')) $('btnVideo').addEventListener('click', openVideoMode);
+    if ($('btnVideoCtl')) $('btnVideoCtl').addEventListener('click', openVideoMode);
+    if ($('chkAutoVideo')) $('chkAutoVideo').addEventListener('change', function () { S.autoVideo = this.checked; });
+    $('libDlg').addEventListener('close', function () { libUI.editing = null; libUI.confirmDel = null; });
+    $('libDlg').addEventListener('click', function (e) {
+      if (e.target !== this) return;
+      var r = this.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeLibrary();
+    });
+    $('libList').addEventListener('click', function (e) {
+      var item = e.target.closest('.lib-item'); if (!item) return;
+      var id = item.dataset.id, t = e.target;
+      if (t.closest('.lib-open')) openLibrarySong(id);
+      else if (t.closest('.lib-rename')) { libUI.editing = id; libUI.confirmDel = null; renderLibList(); }
+      else if (t.closest('.lib-save')) renameLibrarySong(id, $('libTitleInput') ? $('libTitleInput').value : '');
+      else if (t.closest('.lib-cancel')) { libUI.editing = null; renderLibList(); }
+      else if (t.closest('.lib-del')) { libUI.confirmDel = id; libUI.editing = null; renderLibList(); }
+      else if (t.closest('.lib-del-no')) { libUI.confirmDel = null; renderLibList(); }
+      else if (t.closest('.lib-del-yes')) deleteLibrarySong(id);
+      else if (t.closest('.lib-share')) shareSongJSON(id);
+      else if (t.closest('.lib-audio')) { attachTargetId = id; $('libAudioInput').click(); }
+    });
+    $('libList').addEventListener('keydown', function (e) {
+      if (!e.target.classList.contains('lib-title-input')) return;
+      var item = e.target.closest('.lib-item'); var id = item && item.dataset.id;
+      if (e.key === 'Enter') { e.preventDefault(); if (id) renameLibrarySong(id, e.target.value); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); libUI.editing = null; renderLibList(); }
+    });
+    $('libAudioInput').addEventListener('change', function (e) {
+      var f = e.target.files[0]; e.target.value = ''; if (f && attachTargetId) attachAudioToSong(attachTargetId, f);
+    });
+    $('syncNow').addEventListener('click', function () { runSync({}); });
+    $('syncRoom').addEventListener('input', onSyncFieldInput);
+    $('syncUrl').addEventListener('input', onSyncFieldInput);
+
     document.addEventListener('keydown', function (e) {
       var tg = e.target, tag = tg && tg.tagName, typ = tg && tg.type;
       var typing = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && typ !== 'range' && typ !== 'checkbox' && typ !== 'button') || (tg && tg.isContentEditable);
@@ -934,12 +1346,29 @@
   /* ---------- 시작 ---------- */
   var dl = $('chordNames'); C.allNames().forEach(function (n) { var o = document.createElement('option'); o.value = n; dl.appendChild(o); });
   chkGame.checked = false; chkMic.checked = false; chkAutoCapo.checked = false; chkEasy.checked = true;
-  bind(); buildDict(); setRate(1);
+  bind(); buildDict(); setRate(1); refreshLibCount(); loadSyncForm();
+  /* v5: 영상 모드 초기화 (무대·타브 캔버스, 오버레이 버튼) */
+  if (VM && VM.init) VM.init({
+    getS: function () { return S; },
+    getAudio: function () { return aud; },
+    getGame: function () { return G; },
+    drawTabTo: function (cvEl, ctx, t) { drawTabCore(ctx, cvEl, cvEl.clientWidth, cvEl.clientHeight, t); },
+    cardHTML: cardHTML,
+    setStyle: setStyle,
+    setCapo: function (n) { S.capo = clamp(+n || 0, 0, 7); S.autoCapo = false; if (S.song) rebuild(); },
+    togglePlay: togglePlay,
+    setRate: setRate,
+    setGame: function (on) { setGame(!!on); },
+    toast: toast,
+    STYLES: STYLES
+  });
   if (isFile) banner('📂 index.html을 직접 열었어요. 데모 · 파일 올리기 · 코드 편집은 되지만, 마이크는 "실행하기.bat"으로 열어 주세요.', true);
   requestAnimationFrame(tick);
   loadDemo(0);
+  /* 가족 방 동기화가 설정돼 있으면 앱을 열 때 저절로 받아와요 */
+  if (SY && SY.isConfigured()) setTimeout(function () { runSync({ quiet: true, auto: true }); }, 900);
 
-  window.AraApp = { S: S, aud: aud, exportObj: exportObj, handleJSONText: handleJSONText, loadDemo: loadDemo, rebuild: rebuild, seek: seek, setRate: setRate, handleAudioFile: handleAudioFile, handleRecordedBlob: handleRecordedBlob, segAt: segAt, setGame: setGame, doTap: doTap, togglePlay: togglePlay };
+  window.AraApp = { S: S, aud: aud, exportObj: exportObj, handleJSONText: handleJSONText, loadDemo: loadDemo, rebuild: rebuild, seek: seek, setRate: setRate, setStyle: setStyle, setCapo: function (n) { S.capo = clamp(+n || 0, 0, 7); S.autoCapo = false; if (S.song) rebuild(); }, STYLES: STYLES, cardHTML: cardHTML, diagramSVG: diagramSVG, toast: toast, openVideoMode: openVideoMode, handleAudioFile: handleAudioFile, handleRecordedBlob: handleRecordedBlob, segAt: segAt, setGame: setGame, doTap: doTap, togglePlay: togglePlay, openLibrary: openLibrary, openLibrarySong: openLibrarySong, autosaveToLibrary: autosaveToLibrary, refreshLibrary: refreshLibrary, runSync: runSync, currentSettings: currentSettings, shareSongJSON: shareSongJSON, scheduleLibSave: scheduleLibSave };
 })();
 
 

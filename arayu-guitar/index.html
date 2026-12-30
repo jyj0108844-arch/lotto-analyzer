@@ -25,6 +25,7 @@
     <button class="btn demo" data-demo="0" title="C - G - Am - F">🎵 C-G-Am-F</button>
     <button class="btn demo" data-demo="1" title="G - D - Em - C">🎵 G-D-Em-C</button>
     <button class="btn demo" data-demo="2" title="G - B7 - Em - C">🎵 G-B7-Em-C</button>
+    <button class="btn library" id="btnLibrary" type="button" aria-haspopup="dialog" title="이 기기에 저장한 내 연습곡 열기 (기기 안에만 저장)">💾 내 연습곡 (<span id="libCount">0</span>)</button>
   </nav>
   <div class="srcs">
     <button class="btn accent" id="btnUpload" title="MP3 · WAV · M4A · OGG (드래그해서 놓아도 돼요)">📁 노래 파일 올리기</button>
@@ -35,6 +36,7 @@
     <button class="btn" id="btnDict">📖 코드 사전</button>
     <button class="btn" id="btnHelp" aria-label="도움말">❓</button>
     <button class="btn qr" id="btnQr" aria-haspopup="dialog" title="다른 폰·태블릿으로 바로 열기 (QR 코드)">📲 QR</button>
+    <button class="btn video" id="btnVideo" title="16:9 가로 화면에서 통기타와 양손을 보며 따라 쳐요 (유튜브 하루한곡처럼!)">🎬 영상 모드</button>
   </div>
 </header>
 
@@ -122,10 +124,12 @@
   <div class="row r3">
     <label class="tgl"><input type="checkbox" id="chkEasy" checked autocomplete="off"><span>🤏 바레코드 약식 운지</span></label>
     <label class="tgl"><input type="checkbox" id="chkGame" autocomplete="off"><span>🎮 리듬 게임</span></label>
+    <label class="tgl" title="노래 파일을 올리거나 녹음 분석이 끝나면 영상 모드로 바로 들어가요"><input type="checkbox" id="chkAutoVideo" checked autocomplete="off"><span>🎬 음원 열면 영상 모드</span></label>
     <label class="tgl" id="micTgl" hidden><input type="checkbox" id="chkMic" autocomplete="off"><span>🎤 마이크로 판정</span></label>
     <button class="btn tap" id="btnTap" hidden>🎸 치기!</button>
     <span class="capo-msg" id="capoMsg"></span>
     <span class="spacer"></span>
+    <button class="btn video" id="btnVideoCtl" type="button">🎬 영상 모드</button>
     <button class="btn" id="btnEdit">✏️ 코드 편집</button>
     <button class="btn" id="btnExport">📤 JSON 내보내기</button>
   </div>
@@ -213,10 +217,38 @@
     <li>어려우면 <b>속도 0.5×</b>, 같은 곳만 반복하려면 <b>A 지정 → B 지정</b>.</li>
     <li><b>주법</b>을 골라서 연습해요: 아래 <b>주법</b>에서 <b>스트로크 · 쉬운 4다운 · 아르페지오</b>. 타브 위 <b>∏</b>는 아래로(다운), <b>V</b>는 위로(업) 긋기예요. 기호가 없는 칸은 <b>쉬는 박자</b>! 어려우면 <b>쉬운 주법</b>의 <b>4다운</b>부터 시작해요. (아르페지오는 한 줄씩 뜯어요)</li>
     <li>손이 아프면 <b>🤏 약식 운지</b>와 <b>💡 카포 추천</b>을 눌러 보세요.</li>
+    <li>올린 노래 · 녹음 · 분석 JSON은 <b>💾 내 연습곡</b>에 저절로 저장돼요. 위의 <b>💾 내 연습곡 (N)</b> 버튼에서 다시 열기 · 제목 바꾸기 · 삭제 · <b>공유(JSON)</b>을 할 수 있고, 바꾼 키 · 카포 · 주법 · 속도도 함께 기억해요. (이 기기 안에만 저장돼요)</li>
     <li><b>🎮 리듬 게임</b>을 켜고 <b>다운 스트로크(⊓) 타이밍</b>에 <b>J / Enter / 🎸 치기!</b>를 눌러요. 마이크로는 진짜 기타 소리로 판정해요.</li>
+    <li><b>🎬 영상 모드</b>를 누르면 유튜브 「하루한곡」처럼 <b>16:9 가로 화면</b>에서 통기타 위 <b>양손</b>이 코드를 잡고 줄을 긁는 모습이 보여요. 화면을 탭하면 <b>나가기 · 재생 · 주법 · 속도 · Capo · 리듬게임</b> 버튼이 나타나고 3초 뒤 사라져요. (폰은 가로로 돌리면 더 커요!)</li>
     <li class="help-install">📲 <b>홈 화면에 추가</b>하면 진짜 앱처럼 열려요. 아이폰·아이패드는 사파리 아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>, 안드로이드는 크롬 오른쪽 위 <b>⋮</b> → <b>앱 설치</b>를 누르세요.<br>상단 QR 버튼으로 다른 폰·태블릿에서 바로 열 수 있어요.</li>
   </ol>
   <div class="dlg-btns"><button class="btn accent" id="helpClose">알겠어요!</button></div>
+</dialog>
+
+<!-- 내 연습곡 (IndexedDB 저장 + 가족 방 동기화) -->
+<dialog id="libDlg" class="dlg lib-dlg" aria-labelledby="libTitle">
+  <h3 id="libTitle">💾 내 연습곡 <small id="libSub"></small></h3>
+  <p class="lib-guide">노래 파일을 올리거나 녹음하면 <b>이 기기 안에만</b> 저절로 저장돼요. 바꾼 키·카포·주법·속도도 함께 기억해요.</p>
+  <div id="libNote" class="note lib-note" hidden></div>
+  <p class="lib-msg" id="libMsg" role="status" aria-live="polite"></p>
+  <div class="lib-list" id="libList"></div>
+  <div class="sync-box" id="syncBox" aria-label="가족 방 동기화">
+    <div class="sync-head">👨‍👩‍👧 가족 방 동기화 <span class="hint">코드·설정만 주고받아요 · 음원(MP3)은 올라가지 않아요</span></div>
+    <div class="sync-fields">
+      <label class="sync-f"><span>방 코드</span><input type="text" id="syncRoom" maxlength="12" placeholder="영문·숫자 6~12자" autocomplete="off" spellcheck="false"></label>
+      <label class="sync-f"><span>Firebase RTDB 주소</span><input type="url" id="syncUrl" placeholder="https://내주소.firebaseio.com" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <div class="sync-acts">
+      <button class="btn accent small" id="syncNow" type="button">🔄 지금 동기화 (올리기/받기)</button>
+      <span class="hint" id="syncState" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+  <div class="lib-foot">
+    <span class="hint" id="libStorage"></span>
+    <span class="spacer"></span>
+    <button class="btn" id="libClose" type="button">닫기</button>
+  </div>
+  <input type="file" id="libAudioInput" accept=".mp3,.wav,.m4a,.ogg,audio/*" hidden>
 </dialog>
 
 <!-- QR 바로가기 -->
@@ -233,12 +265,48 @@
 </dialog>
 
 <div id="toast" class="toast" role="status" aria-live="polite" title="눌러서 닫기" onclick="this.hidden=true" hidden></div>
+
+<!-- v5: 16:9 가로 영상 모드 (유튜브 하루한곡처럼 보며 따라 치기) -->
+<div id="videoMode" class="vm" hidden aria-label="영상 모드">
+  <div class="vm-frame">
+    <div class="vm-stagewrap"><canvas id="vmStage" aria-label="통기타와 양손 애니메이션"></canvas></div>
+    <div class="vm-bottom">
+      <div class="vm-tabwrap">
+        <div class="vm-gutter">
+          <div class="capo-badge" id="vmCapo">Capo.0</div>
+          <div class="style-badge" id="vmStyle">스트로크</div>
+          <div class="vm-tablabel">TAB</div>
+        </div>
+        <canvas id="vmTab" aria-label="영상 모드 타브 타임라인"></canvas>
+      </div>
+      <div class="vm-chords">
+        <div class="vm-card cur" id="vmCur"></div>
+        <div class="vm-card next" id="vmNext"></div>
+      </div>
+    </div>
+  </div>
+  <div class="vm-portrait" id="vmPortrait">📱 가로로 돌리면 영상처럼 크게 보여요!</div>
+  <div class="vm-ovl" id="vmTopBar">
+    <button class="vm-btn" id="vmExit" type="button">◀ 나가기</button>
+    <span class="vm-title" id="vmTitle"></span>
+    <span class="spacer"></span>
+    <span class="vm-hud" id="vmHud" hidden></span>
+    <button class="vm-btn" id="vmPlay" type="button">▶ 재생</button>
+    <button class="vm-btn" id="vmStyleBtn" type="button">🎸 주법: 스트로크 ▸</button>
+    <button class="vm-btn" id="vmRateBtn" type="button">⏩ 속도 1.0× ▸</button>
+    <button class="vm-btn" id="vmCapoBtn" type="button">Capo.0 ▸</button>
+    <button class="vm-btn" id="vmGameBtn" type="button">🎮 리듬게임</button>
+  </div>
+</div>
 <div id="drop" class="dropzone" hidden>여기에 노래 파일을 놓으세요 🎵</div>
 
 <script src="./js/chords.js"></script>
 <script src="./js/audio.js"></script>
 <script src="./js/analyzer.js"></script>
 <script src="./js/game.js"></script>
+<script src="./js/library.js"></script>
+<script src="./js/sync.js"></script>
+<script src="./js/video_mode.js"></script>
 <script src="./js/app.js"></script>
 <script>
 /* PWA: HTTPS(또는 localhost)에서만 서비스 워커 등록. file:// 에서는 등록하지 않아요. */

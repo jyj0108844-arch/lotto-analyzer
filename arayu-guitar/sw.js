@@ -1,6 +1,6 @@
 /* 아라유 기타 선생 - 서비스 워커 (오프라인 캐시 · 상대 경로 ./ 기준: 하위 폴더 배포에서도 동작) */
-/* v3: 주법(스트로크∏/V·슬래시·리듬빔 / 쉬운 4다운 / 아르페지오) 업그레이드 */
-const CACHE = 'arayu-v3';
+/* v5: 16:9 가로 영상 모드 + 통기타 위 2D 양손 애니메이션 (js/video_mode.js) 추가 */
+const CACHE = 'arayu-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,9 @@ const ASSETS = [
   './js/audio.js',
   './js/analyzer.js',
   './js/game.js',
+  './js/library.js',
+  './js/sync.js',
+  './js/video_mode.js',
   './js/app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
@@ -19,7 +22,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  /* v3: cache:'reload' 로 브라우저 HTTP 캐시를 건너뛰고 새 파일을 받아 둔다 (버전 올릴 때 옛 JS가 캐시에 남지 않게) */
+  /* v4: cache:'reload' 로 브라우저 HTTP 캐시를 건너뛰고 새 파일을 받아 둔다 (버전 올릴 때 옛 JS가 캐시에 남지 않게) */
   e.waitUntil(
     caches.open(CACHE)
       .then((c) => Promise.all(ASSETS.map((u) => fetch(new Request(u, { cache: 'reload' })).then((res) => {
