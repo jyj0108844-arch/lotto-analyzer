@@ -1,5 +1,5 @@
 /* 아라유 기타 선생 - 서비스 워커 (오프라인 캐시 · 상대 경로 ./ 기준: 하위 폴더 배포에서도 동작) */
-const CACHE = 'arayu-v1';
+const CACHE = 'arayu-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -12,7 +12,9 @@ const ASSETS = [
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/apple-touch-icon.png',
+  './icons/qr.png',
+  './icons/qr-card.png'
 ];
 
 self.addEventListener('install', (e) => {

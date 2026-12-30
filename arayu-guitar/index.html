@@ -34,6 +34,7 @@
     <input type="file" id="jsonInput" accept=".json,application/json" hidden>
     <button class="btn" id="btnDict">📖 코드 사전</button>
     <button class="btn" id="btnHelp" aria-label="도움말">❓</button>
+    <button class="btn qr" id="btnQr" aria-haspopup="dialog" title="다른 폰·태블릿으로 바로 열기 (QR 코드)">📲 QR</button>
   </div>
 </header>
 
@@ -186,9 +187,22 @@
     <li>어려우면 <b>속도 0.5×</b>, 같은 곳만 반복하려면 <b>A 지정 → B 지정</b>.</li>
     <li>손이 아프면 <b>🤏 약식 운지</b>와 <b>💡 카포 추천</b>을 눌러 보세요.</li>
     <li><b>🎮 리듬 게임</b>을 켜고 <b>다운 스트로크(⊓) 타이밍</b>에 <b>J / Enter / 🎸 치기!</b>를 눌러요. 마이크로는 진짜 기타 소리로 판정해요.</li>
-    <li class="help-install">📲 <b>홈 화면에 추가</b>하면 진짜 앱처럼 열려요. 아이폰·아이패드는 사파리 아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>, 안드로이드는 크롬 오른쪽 위 <b>⋮</b> → <b>앱 설치</b>를 누르세요.</li>
+    <li class="help-install">📲 <b>홈 화면에 추가</b>하면 진짜 앱처럼 열려요. 아이폰·아이패드는 사파리 아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>, 안드로이드는 크롬 오른쪽 위 <b>⋮</b> → <b>앱 설치</b>를 누르세요.<br>상단 QR 버튼으로 다른 폰·태블릿에서 바로 열 수 있어요.</li>
   </ol>
   <div class="dlg-btns"><button class="btn accent" id="helpClose">알겠어요!</button></div>
+</dialog>
+
+<!-- QR 바로가기 -->
+<dialog id="qrModal" class="dlg qr-dlg" aria-labelledby="qrTitle">
+  <h3 id="qrTitle">📲 QR 바로가기</h3>
+  <p class="qr-guide">카메라로 찍고 홈 화면에 추가하면 앱처럼 쓸 수 있어요.</p>
+  <img src="./icons/qr-card.png" alt="아라유 기타 선생 QR 바로가기" style="max-width:100%;height:auto;border-radius:16px;display:block;margin:0 auto;">
+  <p class="qr-url" id="qrUrl">https://jyj0108844-arch.github.io/lotto-analyzer/arayu-guitar/</p>
+  <p class="qr-copy-msg" id="qrCopyMsg" role="status" aria-live="polite"></p>
+  <div class="dlg-btns">
+    <button class="btn" id="qrCopy" type="button">🔗 링크 복사</button>
+    <button class="btn accent" id="qrClose" type="button">닫기</button>
+  </div>
 </dialog>
 
 <div id="toast" class="toast" role="status" aria-live="polite" title="눌러서 닫기" onclick="this.hidden=true" hidden></div>
@@ -221,6 +235,65 @@
       }, 2600);
     }
   } catch (e) {}
+})();
+</script>
+<script>
+/* QR 바로가기 팝업: 열기 · 닫기(배경 클릭 / Escape) · 링크 복사 */
+(function () {
+  var QR_URL = 'https://jyj0108844-arch.github.io/lotto-analyzer/arayu-guitar/';
+  var dlg = document.getElementById('qrModal');
+  var btn = document.getElementById('btnQr');
+  var copyBtn = document.getElementById('qrCopy');
+  var closeBtn = document.getElementById('qrClose');
+  var msg = document.getElementById('qrCopyMsg');
+  if (!dlg || !btn) return;
+
+  function openQr() {
+    if (msg) { msg.textContent = ''; msg.classList.remove('err'); }
+    if (dlg.open) return;
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  }
+  function closeQr() {
+    if (!dlg.open) return;
+    if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+  }
+  function say(text, isErr) {
+    if (!msg) return;
+    msg.textContent = text;
+    if (isErr) msg.classList.add('err'); else msg.classList.remove('err');
+  }
+  function fallbackCopy() {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = QR_URL; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, QR_URL.length);
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  btn.addEventListener('click', openQr);
+  if (closeBtn) closeBtn.addEventListener('click', closeQr);
+  if (copyBtn) copyBtn.addEventListener('click', function () {
+    var done = function (ok) {
+      say(ok ? '✅ 링크를 복사했어요!' : '복사가 안 됐어요. 위 주소를 길게 눌러 복사해 주세요.', !ok);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(QR_URL).then(function () { done(true); }, function () { done(fallbackCopy()); });
+    } else done(fallbackCopy());
+  });
+  /* 배경(모달 바깥)을 누르면 닫혀요 */
+  dlg.addEventListener('click', function (e) {
+    if (e.target !== dlg) return;
+    var r = dlg.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeQr();
+  });
+  /* Escape 키로도 닫혀요 */
+  dlg.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); closeQr(); }
+  });
 })();
 </script>
 </body>
