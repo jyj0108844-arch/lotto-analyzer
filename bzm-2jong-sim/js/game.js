@@ -1,9 +1,9 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=33';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=33';
-import { makeScoreboardDisplay } from './textures.js?v=33';
-import { getWeatherPreset } from './weather.js?v=33';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=34';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=34';
+import { makeScoreboardDisplay } from './textures.js?v=34';
+import { getWeatherPreset } from './weather.js?v=34';
 
 // v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
 //   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)
@@ -34,8 +34,10 @@ const FIXED_DT = 1 / 120;
 // ---- v2 조향 곡선 (점진적·부드러운 핸들) ----
 // 작게 누르면(각도 작을 때) 아주 천천히, 깊게 누를수록 각속도가 붙는 ease-in 곡선.
 // 각속도(rad/s) = MIN + (MAX-MIN) * (|조향각|/MAX_STEER)^EXP
-const STEER_BTN_MIN = 0.50, STEER_BTN_MAX = 3.20, STEER_BTN_EXP = 1.30;     // ◀▶ 버튼: 풀락까지 약 0.78초
-const STEER_SLIDE_MIN = 0.90, STEER_SLIDE_MAX = 3.40, STEER_SLIDE_EXP = 1.15; // 슬라이드: 풀락까지 약 0.50초
+// v5.1 (?v=34): 버튼·슬라이드·키보드가 **같은 각속도 곡선 하나**를 쓴다.
+//   v2~v5.0은 슬라이드만 STEER_SLIDE(0.90→3.40·지수 1.15)를 따로 써서 버튼(0.50→3.20·지수 1.30)보다 약 1.8~1.9배 빨랐다
+//   — 같은 0.5초에 버튼 22.8° vs 슬라이드 47.5°, 풀락 0.77초 vs 0.54초 — 입력 방식에 따라 핸들 꺾이는 각도가 달랐다.
+const STEER_TURN_MIN = 0.50, STEER_TURN_MAX = 3.20, STEER_TURN_EXP = 1.30;     // ◀▶ 버튼 · ↔ 슬라이드 · 키보드 공통: 풀락까지 약 0.77초
 const STEER_RETURN_MIN = 0.75, STEER_RETURN_MAX = 3.00, STEER_RETURN_EXP = 1.10; // 손을 떼면 부드럽게 셀프 센터링(약 0.55초)
 
 // ---- v4.3 하드(실전) 모드 물리 → v4.4 실전 크루저 체감 ----
@@ -98,6 +100,7 @@ export class Game {
     this.callbacks = callbacks;
     this.input = { left: false, right: false, go: false, clutch: false, slide: 0 };
     this.steerMode = 'button'; // 'button' | 'slide'
+    this.steerInput = 0;       // v5.1: 마지막 물리 스텝의 정규화 조향 입력 [-1..+1] (버튼·슬라이드·키보드 공통 눈금)
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -572,6 +575,7 @@ export class Game {
     this.input.slide = 0;
     this.input.left = false;
     this.input.right = false;
+    this.steerInput = 0;
     this.run = null;
     this.scoreboard.draw(100);
     this.screenT = 0;
@@ -624,6 +628,7 @@ export class Game {
     this.ghostActiveNow = false;
     this.phase = 'armed';
     this.armT = 0.85;
+    this.steerInput = 0;
     this.inputEnabled = true;
     this.scoreboard.draw(100, {});
     this.placeBikeVisual(0);
@@ -762,6 +767,7 @@ export class Game {
     } else {
       sIn = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
     }
+    this.steerInput = sIn;     // v5.1: 입력 방식과 무관하게 같은 정규화 입력 [-1..+1]
     const steerTarget = sIn * maxSteer;
     const dSteer = steerTarget - b.steer;
     if (Math.abs(dSteer) > 1e-4) {
@@ -769,8 +775,8 @@ export class Game {
       const centering = Math.abs(steerTarget) < 1e-4 || b.steer * steerTarget < 0;
       let rate;
       if (centering) rate = STEER_RETURN_MIN + (STEER_RETURN_MAX - STEER_RETURN_MIN) * Math.pow(prog, STEER_RETURN_EXP);
-      else if (slideMode) rate = STEER_SLIDE_MIN + (STEER_SLIDE_MAX - STEER_SLIDE_MIN) * Math.pow(prog, STEER_SLIDE_EXP);
-      else rate = STEER_BTN_MIN + (STEER_BTN_MAX - STEER_BTN_MIN) * Math.pow(prog, STEER_BTN_EXP);
+      // v5.1: 버튼·슬라이드·키보드 모두 같은 ease-in 곡선 — 같은 정규화 입력이면 같은 시간에 같은 각도
+      else rate = STEER_TURN_MIN + (STEER_TURN_MAX - STEER_TURN_MIN) * Math.pow(prog, STEER_TURN_EXP);
       // v4.3 하드: 무거운 차체 — 핸들 반응·복귀가 느리다 (급격한 방향 전환 어려움)
       if (hard) rate *= centering ? HARD.returnScale : HARD.steerScale;
       b.steer += Math.sign(dSteer) * Math.min(Math.abs(dSteer), rate * dt);
@@ -1270,6 +1276,7 @@ export class Game {
         guide: this.guideVisible,
         steer: this.bike.steer,
         steerMax: this.difficulty === 'hard' ? HARD.maxSteer : MAX_STEER,
+        steerInput: this.steerInput,
         steerMode: this.steerMode,
         slide: this.input.slide || 0,
       });

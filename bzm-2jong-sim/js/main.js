@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=33';
-import { Game } from './game.js?v=33';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=33';
-import { Leaderboard, LB_MAX, sanitizeNick, normDiff, kstWeekStart, kstWeekEnd, kstWeekLabel, kstWeekRange, kstMonthDay } from './leaderboard.js?v=33';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=33';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=33';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=33';
+import { SoundEngine } from './audio.js?v=34';
+import { Game } from './game.js?v=34';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=34';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff, kstWeekStart, kstWeekEnd, kstWeekLabel, kstWeekRange, kstMonthDay } from './leaderboard.js?v=34';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=34';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=34';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=34';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -23,6 +23,10 @@ const MISSIONS_KEY = 'bzm-2jong-missions-v1';
 const DIFF_KEY = 'bzm-2jong-difficulty-v1';
 const isHardResult = (r) => !!r && r.difficulty === 'hard';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// v5.1: 슬라이드 핸들바 노브가 트랙 중앙에서 좌우로 움직이는 비율(0.40 = 트랙 폭의 ±40%) —
+//   노브 표시(updateSteerDisplay)와 손가락 입력 매핑(sliderValueFromEvent)이 같은 눈금을 쓰도록 하나로 묶는다.
+//   → 노브가 끝(10%/90% 지점)에 닿는 순간 입력이 정확히 ±1.0 = 버튼 풀 입력과 같은 각도.
+const SLIDER_SPAN = 0.40;
 
 function loadJSON(key, fallback) {
   try {
@@ -572,7 +576,7 @@ function updateSteerDisplay(steer, maxSteer, deg) {
   const slider = $('steer-slider');
   if (!slider) return;
   const norm = clamp(steer / maxSteer, -1, 1);
-  const span = 40; // 트랙 좌우 이동 폭(%)
+  const span = SLIDER_SPAN * 100; // 트랙 좌우 이동 폭(%) — sliderValueFromEvent와 같은 눈금
   const knob = $('ss-knob');
   const fill = $('ss-fill');
   const degEl = $('ss-deg');
@@ -1516,7 +1520,9 @@ function sliderValueFromEvent(e) {
   if (!track) return 0;
   const r = track.getBoundingClientRect();
   const cx = r.left + r.width / 2;
-  const half = Math.max(30, r.width / 2 - 16);
+  // v5.1: 반폭 = 노브 끝까지의 시각 이동폭(SLIDER_SPAN×트랙폭) — 어느 화면 폭에서도 노브 끝 = ±1.0
+  //   (v2~v5.0은 half = 트랙폭/2 - 16px이어서 넓은 화면(트랙 236px)에서는 노브를 끝까지 밀어도 입력이 0.9255밖에 안 됐다 → 최대 50.3° vs 버튼 54.4°)
+  const half = Math.max(20, r.width * SLIDER_SPAN);
   // 왼쪽으로 밀면 + (왼쪽 조향), 오른쪽으로 밀면 - (오른쪽 조향)
   return clamp((cx - e.clientX) / half, -1, 1);
 }
@@ -1659,7 +1665,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=33 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=34 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
@@ -1703,6 +1709,9 @@ window.__bzm2jong = {
       phase: g.phase, mode: g.mode, screen,
       x: +g.bike.x.toFixed(2), d: +g.bike.d.toFixed(2), phi: +g.bike.phi.toFixed(3),
       v: +g.bike.v.toFixed(2), tilt: +g.bike.tilt.toFixed(2), steer: +g.bike.steer.toFixed(2),
+      steerInput: +(g.steerInput || 0).toFixed(4),
+      steerDeg: +(g.bike.steer * 180 / Math.PI).toFixed(2),
+      steerRotYDeg: +(g.bikeObj.steerGroup.rotation.y * 180 / Math.PI).toFixed(2),
       score: g.run ? g.run.score : null, t: g.run ? +g.run.t.toFixed(2) : null,
       penalties: g.run ? g.run.penalties.map((p) => p.reason) : [],
       cam: g.camMode, guide: g.guideVisible, course: g.currentCourseId,
