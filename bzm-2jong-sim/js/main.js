@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=32';
-import { Game } from './game.js?v=32';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=32';
-import { Leaderboard, LB_MAX, sanitizeNick, normDiff } from './leaderboard.js?v=32';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=32';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=32';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=32';
+import { SoundEngine } from './audio.js?v=33';
+import { Game } from './game.js?v=33';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=33';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff, kstWeekStart, kstWeekEnd, kstWeekLabel, kstWeekRange, kstMonthDay } from './leaderboard.js?v=33';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=33';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=33';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=33';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -86,6 +86,8 @@ let toastTimer = 0;
 let flashTimer = 0;
 let lastFrame = { score: -1, speed: -1, time: '', course: '@', tilt: -1, cd: -1, deg: null };
 let boardTab = 'full';
+let boardDiff = 'normal';   // v5.0: 순위표 난이도 탭 (normal | hard)
+let boardView = 'week';     // v5.0: 순위표 기간 탭 (week = 이번 주 TOP 100 | hof = 1년 명예의 전당)
 let boardReturn = 'start';
 let guideReturn = 'start';
 let lastResult = null;
@@ -996,9 +998,24 @@ function fmtDate(ts) {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-function openBoard(returnTo, tab) {
+// v5.0: 다음 주간 리셋(월요일 00:00 KST)까지 남은 시간
+function fmtRemain(ms) {
+  if (ms <= 0) return '곧 리셋';
+  const totalMin = Math.floor(ms / 60000);
+  const days = Math.floor(totalMin / 1440);
+  const hours = Math.floor((totalMin % 1440) / 60);
+  const mins = totalMin % 60;
+  if (days > 0) return `${days}일 ${hours}시간`;
+  if (hours > 0) return `${hours}시간 ${mins}분`;
+  return `${mins}분`;
+}
+
+function openBoard(returnTo, tab, diff) {
   boardReturn = returnTo === 'result' ? 'result' : 'start';
   if (tab && COURSE_TAB_NAME[tab]) boardTab = tab;
+  // v5.0: 메인에서 고른 난이도(또는 방금 완주한 판의 난이도)로 자동 선택, 기간 탭은 '이번 주'가 기본
+  boardDiff = normDiff(diff || difficulty);
+  boardView = 'week';
   renderBoard();
   setScreen('board');
   lb.initRemote(true);   // v4.7: 순위표를 열면 규칙 확인을 즉시 다시 시도하고, 연결돼 있으면 바로 새로고침
@@ -1012,86 +1029,189 @@ function closeBoard() {
 document.querySelectorAll('#lb-tabs .lb-tab').forEach((b) => {
   b.addEventListener('click', () => { audio.uiClick(); boardTab = b.dataset.course; renderBoard(); });
 });
+// v5.0: 기간 탭 (📅 이번 주 TOP 100 / 🏆 명예의 전당 (1년))
+document.querySelectorAll('#lb-views .lb-view').forEach((b) => {
+  b.addEventListener('click', () => { audio.uiClick(); boardView = b.dataset.lbView === 'hof' ? 'hof' : 'week'; renderBoard(); });
+});
+// v5.0: 난이도 탭 (🟢 노멀 / 🔥 하드(실전))
+document.querySelectorAll('#lb-modes .lb-mode').forEach((b) => {
+  b.addEventListener('click', () => { audio.uiClick(); boardDiff = normDiff(b.dataset.lbDiff); renderBoard(); });
+});
 if ($('btn-board-close')) $('btn-board-close').addEventListener('click', closeBoard);
 if ($('btn-board-x')) $('btn-board-x').addEventListener('click', closeBoard);
-if ($('btn-start-board')) $('btn-start-board').addEventListener('click', () => { audio.unlock(); audio.uiClick(); openBoard('start', 'full'); });
-if ($('btn-res-board')) $('btn-res-board').addEventListener('click', () => { audio.uiClick(); openBoard('result', lastResult ? lastResult.mode : 'full'); });
+if ($('btn-start-board')) $('btn-start-board').addEventListener('click', () => { audio.unlock(); audio.uiClick(); openBoard('start', 'full', difficulty); });
+if ($('btn-res-board')) $('btn-res-board').addEventListener('click', () => { audio.uiClick(); openBoard('result', lastResult ? lastResult.mode : 'full', lastResult ? lastResult.difficulty : difficulty); });
 
 function renderBoard() {
+  // v5.0: 기간(이번 주/1년 명예의 전당) · 난이도(노멀/하드) · 코스 탭 — 선택한 조합의 기록만으로 따로 랭킹
+  document.querySelectorAll('#lb-views .lb-view').forEach((b) => {
+    const on = (b.dataset.lbView === 'hof' ? 'hof' : 'week') === boardView;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
   document.querySelectorAll('#lb-tabs .lb-tab').forEach((b) => b.classList.toggle('active', b.dataset.course === boardTab));
+  document.querySelectorAll('#lb-modes .lb-mode').forEach((b) => {
+    const on = normDiff(b.dataset.lbDiff) === boardDiff;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const isHard = boardDiff === 'hard';
+  const diffLabel = isHard ? '하드(실전)' : '노멀';
+  const isHof = boardView === 'hof';
+  const now = Date.now();
+  const ws = kstWeekStart(now);
   const listEl = $('lb-list');
   const mineNick = lb.getNick();
-  const list = lb.top(boardTab, LB_MAX);
-  listEl.textContent = '';
-  if (!list.length) {
-    const em = document.createElement('div');
-    em.className = 'lb-empty';
-    em.textContent = '아직 등록된 기록이 없어요 — 시험을 마치고 첫 이름을 올려 보세요!';
-    listEl.appendChild(em);
-  } else {
-    for (let i = 0; i < list.length; i++) {
-      const e = list[i];
-      const row = document.createElement('div');
-      row.className = 'lb-row' + (i === 0 ? ' top1' : i === 1 ? ' top2' : i === 2 ? ' top3' : '');
-      if (mineNick && e.nick === mineNick) row.classList.add('mine');
-      if (lastEntryId && e.id === lastEntryId) row.classList.add('latest');
-      row.setAttribute('role', 'listitem');
-      const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : String(i + 1);
-      for (const [cls, txt] of [['c-rank', medal], ['c-score', e.score + '점'], ['c-time', fmtTime(e.time)], ['c-date', fmtDate(e.ts)]]) {
-        const sp = document.createElement('span');
-        sp.className = cls;
-        sp.textContent = txt;
-        row.appendChild(sp);
-      }
-      // v4.3: 난이도 배지 — 닉네임 앞에 [하드] 빨간 배지 (노멀은 회색 [노멀])
-      const nickSp = document.createElement('span');
-      nickSp.className = 'c-nick';
-      const dtag = document.createElement('span');
-      dtag.className = 'diff-tag ' + normDiff(e.difficulty);
-      dtag.textContent = normDiff(e.difficulty) === 'hard' ? '하드' : '노멀';
-      nickSp.appendChild(dtag);
-      nickSp.appendChild(document.createTextNode(e.nick));
-      // 그리드 순서: rank → nick → score → time → date
-      const scoreSp = row.querySelector('.c-score');
-      row.insertBefore(nickSp, scoreSp);
-      listEl.appendChild(row);
-    }
-  }
-  // 내 순위 배지 — TOP 100 안이면 그 순위, 밖이어도 전체 순위를 보여 준다
+  const periodEl = $('lb-period');
   const myEl = $('lb-myrank');
+  listEl.textContent = '';
+  listEl.classList.toggle('hof', isHof);
   myEl.textContent = '';
-  if (mineNick) {
-    const all = lb.topAll(boardTab);
-    const myIdx = all.findIndex((e) => e.nick === mineNick);
-    myEl.classList.remove('hidden');
-    if (myIdx >= 0) {
-      const best = all[myIdx];
-      const b1 = document.createElement('b');
-      b1.textContent = `${mineNick}`;
-      const rankTxt = myIdx + 1 <= LB_MAX ? `${myIdx + 1}위` : `${myIdx + 1}위 (상위 100위 밖)`;
-      const b2 = document.createElement('b');
-      b2.textContent = rankTxt;
-      myEl.appendChild(document.createTextNode('내 최고 기록: '));
-      myEl.appendChild(b1);
-      myEl.appendChild(document.createTextNode(` · ${best.score}점${best.difficulty === 'hard' ? ' [하드]' : ''} · ${fmtTime(best.time)} — `));
-      myEl.appendChild(document.createTextNode(`${COURSE_TAB_NAME[boardTab]} `));
-      myEl.appendChild(b2);
+  const colDate = $('lb-col-date');
+  if (colDate) colDate.textContent = isHof ? '주차' : '날짜';
+
+  // 기간 안내 한 줄
+  if (periodEl) {
+    periodEl.textContent = isHof
+      ? `🏆 최근 365일(52주) · 매주 월요일 00:00 KST에 주간 1~10위 헌액 · 동일 닉네임은 주간 최고 1개 · 이번 주(${kstWeekLabel(ws)})는 진행 중`
+      : `📅 이번 주 (${kstWeekRange(ws)}) · 다음 리셋까지 ${fmtRemain(kstWeekEnd(now) - now)} · 월요일 00:00 KST 자동 리셋`;
+  }
+
+  if (!isHof) {
+    // ---------- 📅 이번 주 TOP 100 (KST 월요일 00:00 ~ 일요일 23:59:59) ----------
+    const list = lb.topThisWeek(boardTab, boardDiff, LB_MAX, now);
+    if (!list.length) {
+      const em = document.createElement('div');
+      em.className = 'lb-empty';
+      em.textContent = isHard
+        ? '아직 이번 주 이 코스 하드(실전) 기록이 없어요 — 🔥 하드(실전)에 도전해 첫 이름을 올려 보세요!'
+        : '아직 이번 주 이 코스 노멀 기록이 없어요 — 시험을 마치고 첫 이름을 올려 보세요!';
+      listEl.appendChild(em);
     } else {
-      myEl.appendChild(document.createTextNode(`닉네임 '`));
-      const b = document.createElement('b');
-      b.textContent = mineNick;
-      myEl.appendChild(b);
-      myEl.appendChild(document.createTextNode(`'의 ${COURSE_TAB_NAME[boardTab]} 기록은 아직 없어요`));
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        const row = document.createElement('div');
+        row.className = 'lb-row' + (i === 0 ? ' top1' : i === 1 ? ' top2' : i === 2 ? ' top3' : '');
+        if (mineNick && e.nick === mineNick) row.classList.add('mine');
+        if (lastEntryId && e.id === lastEntryId) row.classList.add('latest');
+        row.setAttribute('role', 'listitem');
+        const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : String(i + 1);
+        for (const [cls, txt] of [['c-rank', medal], ['c-score', e.score + '점'], ['c-time', fmtTime(e.time)], ['c-date', kstMonthDay(e.ts)]]) {
+          const sp = document.createElement('span');
+          sp.className = cls;
+          sp.textContent = txt;
+          row.appendChild(sp);
+        }
+        // v5.0: 모드별로 분리된 순위라 행 배지 생략 — 닉네임 영역을 넓게 사용(상단 모드 탭이 현재 모드를 표시)
+        const nickSp = document.createElement('span');
+        nickSp.className = 'c-nick';
+        nickSp.textContent = e.nick;
+        row.insertBefore(nickSp, row.querySelector('.c-score'));
+        listEl.appendChild(row);
+      }
+    }
+    // 내 최고 기록 배너 — 이번 주 + 선택한 모드 + 선택한 코스 기준
+    if (mineNick) {
+      const all = lb.allThisWeek(boardTab, boardDiff, now);
+      const myIdx = all.findIndex((e) => e.nick === mineNick);
+      myEl.classList.remove('hidden');
+      if (myIdx >= 0) {
+        const best = all[myIdx];
+        const b1 = document.createElement('b');
+        b1.textContent = `${mineNick}`;
+        const rankTxt = myIdx + 1 <= LB_MAX ? `${myIdx + 1}위` : `${myIdx + 1}위 (상위 100위 밖)`;
+        const b2 = document.createElement('b');
+        b2.textContent = rankTxt;
+        myEl.appendChild(document.createTextNode(`내 최고 기록(${diffLabel}): `));
+        myEl.appendChild(b1);
+        myEl.appendChild(document.createTextNode(` · ${best.score}점 · ${fmtTime(best.time)} — `));
+        myEl.appendChild(document.createTextNode(`${COURSE_TAB_NAME[boardTab]} `));
+        myEl.appendChild(b2);
+      } else {
+        myEl.appendChild(document.createTextNode(`닉네임 '`));
+        const b = document.createElement('b');
+        b.textContent = mineNick;
+        myEl.appendChild(b);
+        myEl.appendChild(document.createTextNode(`'의 이번 주 ${COURSE_TAB_NAME[boardTab]} ${diffLabel} 기록이 아직 없어요${isHard ? ' — 🔥 도전해 보세요!' : ' — 도전해 보세요!'}`));
+      }
+    } else {
+      myEl.classList.add('hidden');
     }
   } else {
-    myEl.classList.add('hidden');
+    // ---------- 🏆 명예의 전당 (1년) — 최근 365일(52주) 주차별 상위 1~10위 ----------
+    const weeks = lb.hallOfFame(boardTab, boardDiff, now);
+    if (!weeks.length) {
+      const em = document.createElement('div');
+      em.className = 'lb-empty';
+      em.textContent = `아직 최근 1년 ${diffLabel} 헌액 기록이 없어요 — 매주 월요일 00:00에 주간 1~10위가 자동 헌액돼요!`;
+      listEl.appendChild(em);
+    } else {
+      for (let wi = 0; wi < weeks.length; wi++) {
+        const wk = weeks[wi];
+        for (let i = 0; i < wk.entries.length; i++) {
+          const e = wk.entries[i];
+          const row = document.createElement('div');
+          row.className = 'lb-row hof-row' + (i === 0 ? ' top1' : i === 1 ? ' top2' : i === 2 ? ' top3' : '');
+          if (wi > 0 && i === 0) row.classList.add('wk-first');
+          if (mineNick && e.nick === mineNick) row.classList.add('mine');
+          row.setAttribute('role', 'listitem');
+          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : String(i + 1);
+          for (const [cls, txt] of [['c-rank', medal], ['c-score', e.score + '점'], ['c-time', fmtTime(e.time)]]) {
+            const sp = document.createElement('span');
+            sp.className = cls;
+            sp.textContent = txt;
+            row.appendChild(sp);
+          }
+          // 주차 배지 (날짜 열) — 이번 주는 '진행 중' 표시
+          const wkSp = document.createElement('span');
+          wkSp.className = 'c-date hof-week' + (wk.current ? ' live' : '');
+          wkSp.appendChild(document.createTextNode(wk.label));
+          if (wk.current) { const lv = document.createElement('i'); lv.textContent = '진행 중'; wkSp.appendChild(lv); }
+          row.appendChild(wkSp);
+          const nickSp = document.createElement('span');
+          nickSp.className = 'c-nick';
+          nickSp.textContent = e.nick;
+          row.insertBefore(nickSp, row.querySelector('.c-score'));
+          listEl.appendChild(row);
+        }
+      }
+    }
+    // 내 최고 헌액 배너 — 선택한 모드 + 코스 기준
+    if (mineNick) {
+      let found = null;
+      for (const wk of weeks) {
+        const idx = wk.entries.findIndex((e) => e.nick === mineNick);
+        if (idx >= 0) { found = { wk, idx, entry: wk.entries[idx] }; break; }
+      }
+      myEl.classList.remove('hidden');
+      if (found) {
+        const b1 = document.createElement('b');
+        b1.textContent = `${mineNick}`;
+        const b2 = document.createElement('b');
+        b2.textContent = `${found.wk.label} ${found.idx + 1}위`;
+        myEl.appendChild(document.createTextNode(`내 최고 헌액(${diffLabel}): `));
+        myEl.appendChild(b1);
+        myEl.appendChild(document.createTextNode(` · ${found.entry.score}점 · ${fmtTime(found.entry.time)} — `));
+        myEl.appendChild(document.createTextNode(`${COURSE_TAB_NAME[boardTab]} `));
+        myEl.appendChild(b2);
+      } else {
+        myEl.appendChild(document.createTextNode(`닉네임 '`));
+        const b = document.createElement('b');
+        b.textContent = mineNick;
+        myEl.appendChild(b);
+        myEl.appendChild(document.createTextNode(`'의 ${COURSE_TAB_NAME[boardTab]} ${diffLabel} 명예의 전당 기록이 아직 없어요 — 이번 주 1~10위에 들면 헌액돼요!`));
+      }
+    } else {
+      myEl.classList.add('hidden');
+    }
   }
   const note = $('lb-note');
-  if (lb.remoteState === 'ok') note.textContent = '🌐 온라인 순위표 연결됨 (실시간 자동 새로고침) — 모든 도전자의 기록이 함께 표시돼요. (점수 높은 순 → 같은 점수면 빠른 시간 순)';
+  if (lb.remoteState === 'ok') note.textContent = isHof
+    ? `🌐 온라인 순위표 연결됨 (실시간 자동 새로고침) — 최근 365일(52주) 주차별 ${diffLabel} 상위 1~10위를 최신 주차부터 보여 줘요.`
+    : `🌐 온라인 순위표 연결됨 (실시간 자동 새로고침) — 이번 주 ${diffLabel} 기록만 따로 순위를 매겨요. (점수 높은 순 → 같은 점수면 빠른 시간 순)`;
   else if (lb.remoteState === 'checking') note.textContent = '온라인 순위표 확인 중… (지금은 이 기기 기록을 보여 주고 있어요)';
   else note.textContent = '지금은 이 기기에 저장된 순위예요 · 온라인 공유 순위표는 서버 규칙이 열리면 자동으로 켜져요. (정렬: 점수 높은 순 → 같은 점수면 빠른 시간 순)';
 }
-
 lb.subscribe(() => { if (screen === 'board') renderBoard(); });
 
 // ---------- v19: 사용법 모달 ----------
@@ -1539,7 +1659,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=32 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=33 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {

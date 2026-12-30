@@ -15,6 +15,12 @@
 //   ③ 토큰 만료 대응 — 익명 idToken(1시간)이 만료되면 자동 재발급 후 1회 재시도.
 //   ④ 연결 상태 진단 — 마지막 HTTP 상태/본문을 remoteError 로 남기고 콘솔에 한 번만 알린다.
 //   ⑤ 이 기기에만 쌓여 있던 기록(미동기화)을 온라인 연결이 열리면 자동으로 올린다.
+//
+// v5.0 (?v=33): 노멀·하드(실전) 순위 완전 분리 + 주간 리셋(월요일 00:00 KST) + 1년 명예의 전당
+//   - top()/topAll()/rankOf() 가 난이도(diff)를 받아 해당 난이도 기록만으로 1위부터 따로 랭킹을 매긴다.
+//   - topThisWeek()/allThisWeek(): KST 월요일 00:00 ~ 일요일 23:59:59 에 속한 기록만.
+//   - hallOfFame(): 최근 365일(52주, 이번 주 포함) 주차별 · 코스별 · 모드별 닉네임 최고 기록 상위 1~10위.
+//   기존 Firebase 데이터·규칙은 그대로 두고 프론트엔드 집계만으로 분리한다(기록의 difficulty 필드, 없으면 normal — 하위호환 유지).
 
 export const LB_MAX = 100;
 export const LB_STORAGE_KEY = 'bzm-2jong-leaderboard-v1';
@@ -56,6 +62,45 @@ export function sortEntries(list) {
 
 // v4.3: 난이도 — 예전 기록(필드 없음)은 모두 'normal'로 읽는다(하위호환).
 export function normDiff(d) { return d === 'hard' ? 'hard' : 'normal'; }
+
+// ---------- v5.0: KST 주차 계산 (매주 월요일 00:00 KST 리셋) ----------
+export const WEEK_MS = 7 * 24 * 3600 * 1000;
+export const HOF_WEEKS = 52;              // 최근 365일 = 52주(이번 주 포함)
+const KST_OFFSET_MS = 9 * 3600 * 1000;
+
+// ts(ms)가 속한 KST 주의 월요일 00:00 KST를 ms로 돌려준다.
+export function kstWeekStart(ts = Date.now()) {
+  const k = ts + KST_OFFSET_MS;
+  const d = new Date(k);
+  const daysSinceMon = (d.getUTCDay() + 6) % 7;   // 월=0 … 일=6
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceMon) - KST_OFFSET_MS;
+}
+export function kstWeekEnd(ts = Date.now()) { return kstWeekStart(ts) + WEEK_MS; }
+
+// 주차 배지 — 예) 2026-12-28(월) → '12월 4주'
+export function kstWeekLabel(weekStart) {
+  const d = new Date(weekStart + KST_OFFSET_MS);
+  return `${d.getUTCMonth() + 1}월 ${Math.ceil(d.getUTCDate() / 7)}주`;
+}
+
+// 주간 범위 문구 — 예) '12/28~1/3'
+export function kstWeekRange(weekStart) {
+  const a = new Date(weekStart + KST_OFFSET_MS);
+  const b = new Date(weekStart + WEEK_MS - 1 + KST_OFFSET_MS);
+  return `${a.getUTCMonth() + 1}/${a.getUTCDate()}~${b.getUTCMonth() + 1}/${b.getUTCDate()}`;
+}
+
+// 기록 날짜 — KST 기준 'M/D'
+export function kstMonthDay(ts) {
+  const d = new Date(ts + KST_OFFSET_MS);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+}
+
+function betterRecord(a, b) {   // a가 b보다 나은 기록인가(점수↑ → 시간↓ → 먼저 세운 기록)
+  if (a.score !== b.score) return a.score > b.score;
+  if (a.time !== b.time) return a.time < b.time;
+  return (a.ts || 0) < (b.ts || 0);
+}
 
 function validEntry(e) {
   if (!e || typeof e !== 'object') return false;
@@ -152,19 +197,63 @@ export class Leaderboard {
     return out;
   }
 
-  top(course, limit = LB_MAX) {
-    return sortEntries(this.all().filter((e) => e.course === course)).slice(0, limit);
+  // v5.0: diff 를 주면 그 난이도(normal|hard) 기록만으로 필터링해 따로 랭킹을 매긴다.
+  // diff 를 생략하면(기존 호출) 예전처럼 전체 난이도를 합쳐 반환한다.
+  top(course, limit = LB_MAX, diff = null) {
+    const d = diff ? normDiff(diff) : null;
+    return sortEntries(this.all().filter((e) => e.course === course && (!d || normDiff(e.difficulty) === d))).slice(0, limit);
   }
 
-  topAll(course) {
-    return sortEntries(this.all().filter((e) => e.course === course));
+  topAll(course, diff = null) {
+    const d = diff ? normDiff(diff) : null;
+    return sortEntries(this.all().filter((e) => e.course === course && (!d || normDiff(e.difficulty) === d)));
   }
 
-  rankOf(entry, course) {
+  rankOf(entry, course, diff) {
     if (!entry) return -1;
-    const list = this.topAll(course || entry.course);
+    const d = diff ? normDiff(diff) : normDiff(entry.difficulty);
+    const list = this.topAll(course || entry.course, d);
     const i = list.findIndex((e) => e.id === entry.id || (sig(e) === sig(entry)));
     return i >= 0 ? i + 1 : -1;
+  }
+
+  // ---------- v5.0: 주간 리셋(KST 월요일 00:00) + 1년 명예의 전당 ----------
+
+  // 이번 주(weekStart <= ts < weekEnd, KST) 기록만 — 모드·코스 필터, 점수↑ → 시간↓
+  allThisWeek(course, diff, now = Date.now()) {
+    const ws = kstWeekStart(now), we = ws + WEEK_MS;
+    const d = normDiff(diff);
+    return sortEntries(this.all().filter((e) => e.course === course && normDiff(e.difficulty) === d && e.ts >= ws && e.ts < we));
+  }
+
+  topThisWeek(course, diff, limit = LB_MAX, now = Date.now()) {
+    return this.allThisWeek(course, diff, now).slice(0, limit);
+  }
+
+  // 최근 365일(52주, 이번 주 포함) — 주차×코스×모드별 '닉네임별 주간 최고 기록 1개' 상위 1~10위.
+  // 최신 주차가 먼저, 같은 주차 안에서는 1위→10위. 이번 주는 진행 중(current=true).
+  hallOfFame(course, diff, now = Date.now(), weeks = HOF_WEEKS, perWeek = 10) {
+    const d = normDiff(diff);
+    const curWs = kstWeekStart(now);
+    const minWs = curWs - (weeks - 1) * WEEK_MS;
+    const byWeek = new Map();
+    for (const e of this.all()) {
+      if (e.course !== course || normDiff(e.difficulty) !== d) continue;
+      const ws = kstWeekStart(e.ts);
+      if (ws < minWs || ws > curWs) continue;
+      let m = byWeek.get(ws);
+      if (!m) { m = new Map(); byWeek.set(ws, m); }
+      const prev = m.get(e.nick);
+      if (!prev || betterRecord(e, prev)) m.set(e.nick, e);
+    }
+    return [...byWeek.keys()].sort((a, b) => b - a).map((ws) => ({
+      weekStart: ws,
+      weekEnd: ws + WEEK_MS,
+      current: ws === curWs,
+      label: kstWeekLabel(ws),
+      range: kstWeekRange(ws),
+      entries: sortEntries([...byWeek.get(ws).values()]).slice(0, perWeek),
+    }));
   }
 
   // 실제로 유효한 완주 기록인지(실격·이상값 차단) + 중복/쿨다운 방지

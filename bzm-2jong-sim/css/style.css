@@ -449,6 +449,50 @@ kbd {
 .lb-tabs { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
 .lb-tab { flex: 0 0 auto; border: 1.5px solid #c9d6e8; background: #f2f6fc; color: #35507a; border-radius: 999px; padding: 5px 10px; font-size: 11.5px; font-weight: 800; white-space: nowrap; }
 .lb-tab.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+/* v5.0: 순위표 난이도 세그먼트 (🟢 노멀 / 🔥 하드(실전)) */
+.lb-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.lb-mode {
+  border: 2px solid #c9d6e8; background: #f2f6fc; color: #35507a;
+  border-radius: 12px; padding: 8px 6px; font-size: 13.5px; font-weight: 900;
+  font-family: inherit; letter-spacing: -0.01em; white-space: nowrap; line-height: 1.2;
+  transition: transform 0.08s;
+}
+.lb-mode.hard { border-color: #f0b6ae; background: #fff1ee; color: #b3140c; }
+.lb-mode:active { transform: scale(0.98); }
+.lb-mode.active[data-lb-diff="normal"] {
+  background: linear-gradient(180deg, #3bd08a, #128a52); color: #fff; border-color: #0d6d41;
+  box-shadow: 0 3px 10px rgba(18, 138, 82, 0.35), inset 0 -2px 0 rgba(0, 70, 40, 0.35);
+}
+.lb-mode.active[data-lb-diff="hard"] {
+  background: linear-gradient(180deg, #ff5a3c, #b3140c); color: #fff; border-color: #8e0f08;
+  box-shadow: 0 3px 10px rgba(255, 60, 40, 0.4), inset 0 -2px 0 rgba(100, 10, 5, 0.4);
+}
+/* v5.0: 순위표 기간 탭 (📅 이번 주 TOP 100 / 🏆 명예의 전당 (1년)) + 기간 안내 줄 */
+.lb-views { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.lb-view {
+  border: 2px solid #c9d6e8; background: #eef2f9; color: #35507a;
+  border-radius: 12px; padding: 7px 4px; font-size: 12px; font-weight: 900;
+  font-family: inherit; letter-spacing: -0.02em; white-space: nowrap; line-height: 1.2;
+  transition: transform 0.08s;
+}
+.lb-view:active { transform: scale(0.98); }
+.lb-view.active[data-lb-view="week"] {
+  background: linear-gradient(180deg, #2f6fd0, #17458f); color: #fff; border-color: #123a7a;
+  box-shadow: 0 3px 10px rgba(23, 69, 143, 0.35), inset 0 -2px 0 rgba(8, 34, 80, 0.4);
+}
+.lb-view.hof.active {
+  background: linear-gradient(180deg, #ffd45c, #d08a00); color: #4a2c00; border-color: #b37700;
+  box-shadow: 0 3px 10px rgba(208, 138, 0, 0.35), inset 0 -2px 0 rgba(120, 72, 0, 0.3);
+}
+.lb-period {
+  font-size: 10.5px; font-weight: 800; color: #46618a; background: #eef4fc;
+  border: 1px solid #d7e3f4; border-radius: 9px; padding: 5px 8px; line-height: 1.4; word-break: keep-all;
+}
+/* v5.0: 1년 명예의 전당 — 행 주차 배지 */
+.lb-row .c-date.hof-week { font-size: 9.5px; font-weight: 900; color: #35507a; white-space: nowrap; text-align: right; line-height: 1.15; }
+.lb-row .c-date.hof-week.live { color: #c2410c; }
+.lb-row .c-date.hof-week i { display: block; font-style: normal; font-size: 8px; font-weight: 800; color: #c2410c; }
+.lb-row.wk-first { margin-top: 5px; }
 .lb-myrank { background: #fff6e0; border: 1.5px solid #ffd27a; color: #6b4a00; border-radius: 12px; padding: 7px 10px; font-size: 12px; font-weight: 800; line-height: 1.45; }
 .lb-myrank.hidden { display: none; }
 .lb-myrank b { color: #b35c00; font-weight: 900; }
