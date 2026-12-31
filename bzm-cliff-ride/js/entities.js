@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roadX, roadDX, roadY, roadHW, mulberry32 } from './track.js?v=3';
+import { roadX, roadDX, roadY, roadHW, mulberry32 } from './track.js?v=4';
 
 const lam = (c, e) => new THREE.MeshLambertMaterial({ color: c, emissive: e || 0x000000 });
 
@@ -73,10 +73,10 @@ export function createSpeedLines(camera, count = 34) {
   };
 }
 
-export function createSparks(scene, count = 48) {
+export function createSparks(scene, count = 48, opt = {}) {
   const pos = new Float32Array(count * 3), vel = new Float32Array(count * 3), life = new Float32Array(count);
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.PointsMaterial({ color: 0xffd27a, size: 3.2, sizeAttenuation: false, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mat = new THREE.PointsMaterial({ color: opt.color ?? 0xffd27a, size: opt.size ?? 3.2, sizeAttenuation: false, transparent: true, opacity: opt.opacity ?? 0.9, depthWrite: false, blending: opt.blending ?? THREE.AdditiveBlending, map: opt.map ?? null });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
   for (let i = 0; i < count; i++) { pos[i * 3 + 1] = -9999; }
   let head = 0;
@@ -94,7 +94,7 @@ export function createSparks(scene, count = 48) {
       for (let i = 0; i < count; i++) {
         if (life[i] <= 0 || pos[i * 3 + 2] > 5) { life[i] = 0; pos[i * 3 + 1] = -9999; continue; }
         life[i] -= dt;
-        pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += (vel[i * 3 + 1] - 6 * (0.9 - life[i])) * dt; pos[i * 3 + 2] += (vel[i * 3 + 2] + speed) * dt;
+        pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += (vel[i * 3 + 1] - (opt.grav ?? 6) * (0.9 - life[i])) * dt; pos[i * 3 + 2] += (vel[i * 3 + 2] + speed) * dt;
       }
       geo.attributes.position.needsUpdate = true;
     },
@@ -131,6 +131,7 @@ export function createBirds(scene, n = 7) {
     },
   };
 }
+
 
 
 

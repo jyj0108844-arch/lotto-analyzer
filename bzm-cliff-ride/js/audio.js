@@ -38,7 +38,12 @@ export class Sound {
   drive(v, boost, active, airborne) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const f = 48 + v * 2.4 + boost * 22;
+    const kmh = v * 3.6, gear = Math.min(6, 1 + Math.floor(kmh / 42)), frac = (kmh % 42) / 42;
+    if (this._gear !== undefined && gear !== this._gear && active) this._dipUntil = t + 0.15;   // 변속 시 회전수 dip
+    this._gear = gear;
+    let f = 44 + gear * 5 + frac * 62 + boost * 20;
+    if (airborne) f *= 1.22;
+    if (t < (this._dipUntil || 0)) f *= 0.78;
     this.o1.frequency.setTargetAtTime(f, t, 0.05); this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.05);
     this.eLP.frequency.setTargetAtTime(380 + v * 16 + boost * 300, t, 0.08);
     this.eG.gain.setTargetAtTime(active ? (airborne ? 0.06 : 0.1) + boost * 0.05 : 0.0, t, 0.08);
@@ -63,10 +68,11 @@ export class Sound {
   }
   sfx(name) {
     switch (name) {
-      case 'jump': this.tone(280, 0.18, 'triangle', 0.22, 620); break;
-      case 'land': this.noise(0.14, 400, 0.4); this.tone(90, 0.12, 'sine', 0.3, 50); break;
-      case 'boost': this.tone(200, 0.45, 'sawtooth', 0.12, 900); this.noise(0.35, 2400, 0.12); break;
-      case 'gate': this.tone(659, 0.12, 'sine', 0.22); this.tone(988, 0.2, 'sine', 0.22, null, 0.07); break;
+      case 'jump': this.tone(280, 0.18, 'triangle', 0.22, 620); this.tone(110, 0.1, 'sine', 0.25, 60); break;
+      case 'land': this.noise(0.14, 400, 0.4); this.tone(90, 0.12, 'sine', 0.3, 50); this.tone(70, 0.24, 'sine', 0.42, 36); break;
+      case 'boost': this.tone(120, 0.6, 'sawtooth', 0.16, 1100); this.noise(0.5, 1400, 0.2); this.tone(70, 0.3, 'sine', 0.3, 40); this.tone(420, 0.25, 'square', 0.05, 1800, 0.05); break;
+      case 'backfire': this.noise(0.08, 1800, 0.5); this.tone(140, 0.09, 'square', 0.18, 60); this.noise(0.12, 700, 0.35, 0.05); break;
+      case 'gate': this.tone(659, 0.12, 'sine', 0.22); this.tone(988, 0.2, 'sine', 0.22, null, 0.07); this.tone(1319, 0.28, 'sine', 0.16, null, 0.14); break;
       case 'near': this.tone(1200, 0.08, 'square', 0.07); break;
       case 'hit': this.noise(0.35, 900, 0.7); this.tone(120, 0.3, 'sawtooth', 0.25, 40); break;
       case 'fall': this.tone(700, 1.2, 'sine', 0.22, 60); break;

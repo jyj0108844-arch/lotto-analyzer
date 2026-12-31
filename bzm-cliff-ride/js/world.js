@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { L, roadX, roadDX, roadY, roadDY, roadHW, GAPS, hasRoad, nearGap, vnoise, mulberry32 } from './track.js?v=3';
+import { L, roadX, roadDX, roadY, roadDY, roadHW, GAPS, hasRoad, nearGap, vnoise, mulberry32 } from './track.js?v=4';
 
 // 모든 셰이더가 공유하는 유니폼(테마 전환·시간)
 export const U = {
@@ -250,6 +250,28 @@ void main(){
   gl_FragColor = vec4(mix(col, uFog, clamp(fg, 0.0, 1.0)), 1.0);
 }`;
 
+
+const CONE_VS = `
+varying vec3 vN; varying vec3 vV; varying float vH; varying float vDist;
+void main(){
+  vH = clamp(-position.y / 8.0, 0.0, 1.0);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+  vV = cameraPosition - wp.xyz;
+  vec4 mv = viewMatrix * wp; vDist = length(mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`;
+const CONE_FS = `
+${UDECL}
+varying vec3 vN; varying vec3 vV; varying float vH; varying float vDist;
+void main(){
+  float f = pow(abs(dot(normalize(vN), normalize(vV))), 1.7);
+  float a = f * (1.0 - vH * 0.6) * smoothstep(0.0, 0.10, vH) * uNight * 0.30;
+  a *= smoothstep(6.0, 30.0, vDist) * (1.0 - smoothstep(260.0, 520.0, vDist));
+  vec3 c = vec3(1.0, 0.76, 0.42);
+  gl_FragColor = vec4(c * a, a);
+}`;
+
 /* ───────── 하늘 / 구름 바다 / 계곡 / 빛줄기 ───────── */
 const SKY_VS = `varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
 const SKY_FS = `
@@ -267,6 +289,16 @@ void main(){
   float cm = smoothstep(0.50, 0.78, cn) * smoothstep(0.02, 0.2, h) * (1.0 - smoothstep(0.5, 0.9, h));
   vec3 cloudC = mix(vec3(0.92, 0.80, 0.74), vec3(1.0, 0.70, 0.40), pow(sd, 2.0)) * (0.80 + 0.45 * sd);
   sky = mix(sky, cloudC, cm * 0.5);
+  float az = atan(d.z, d.x);
+  float mtM[3];
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k);
+    float rg = 0.014 + 0.052 * vn(vec2(az * (1.6 + fk * 1.2) + fk * 11.0, fk * 3.0)) + 0.012 * vn(vec2(az * 9.0 + fk * 4.0, fk));
+    mtM[k] = step(h, rg - fk * 0.006) * step(-0.2, h);
+  }
+  sky = mix(sky, mix(vec3(0.58, 0.64, 0.80), uFog, 0.66), mtM[0]);
+  sky = mix(sky, mix(vec3(0.50, 0.57, 0.74), uFog, 0.52), mtM[1]);
+  sky = mix(sky, mix(vec3(0.42, 0.49, 0.66), uFog, 0.40), mtM[2]);
   sky = mix(sky, uFog, smoothstep(0.02, -0.12, h));
   vec3 md = normalize(vec3(0.4, 0.5, -0.75));
   vec3 nz = mix(vec3(0.15, 0.06, 0.24), vec3(0.008, 0.008, 0.045), pow(clamp(h, 0.0, 1.0), 0.40));
@@ -286,6 +318,9 @@ void main(){
   float mdp = dot(d, md);
   float crat = 0.82 + 0.18 * vn(an * 90.0);
   nz += vec3(0.92, 0.94, 1.0) * smoothstep(0.9972, 0.9977, mdp) * 2.0 * crat + vec3(0.40, 0.45, 0.85) * pow(max(mdp, 0.0), 40.0) * 0.6 + vec3(0.5, 0.2, 0.7) * pow(max(mdp, 0.0), 8.0) * 0.16;
+  nz = mix(nz, mix(vec3(0.07, 0.035, 0.14), uFog, 0.6), mtM[0] * 0.85);
+  nz = mix(nz, mix(vec3(0.045, 0.025, 0.10), uFog, 0.42), mtM[1] * 0.85);
+  nz = mix(nz, mix(vec3(0.03, 0.018, 0.075), uFog, 0.28), mtM[2] * 0.85);
   nz = mix(nz, uFog, smoothstep(0.02, -0.12, h));
   gl_FragColor = vec4(mix(sky, nz, uNight), 1.0);
 }`;
@@ -311,14 +346,40 @@ void main(){
 const VALLEY_FS = `
 ${UDECL}
 ${NOISE}
+${SKYREFL}
 varying vec3 vW; varying float vDist;
 void main(){
   vec2 q = vec2(vW.x, uOff.y - vW.z);
-  float n = fbm(q * 0.004);
-  float m = vn(q * 0.02);
-  vec3 g1 = vec3(0.14, 0.30, 0.18), g2 = vec3(0.34, 0.48, 0.28), g3 = vec3(0.55, 0.48, 0.32);
-  vec3 dayC = mix(mix(g1, g2, n), g3, smoothstep(0.55, 0.8, m) * 0.5) * (0.65 + uSun.y * 0.6);
-  vec3 nightC = mix(vec3(0.01, 0.02, 0.04), vec3(0.04, 0.02, 0.07), n);
+  vec3 V = normalize(cameraPosition - vW);
+  float land = fbm(q * 0.0024 + 11.0);
+  float coast = land - 0.60;
+  vec2 w1 = q * 0.050 + vec2(uTime * 0.35, uTime * 0.20);
+  vec2 w2 = q * 0.140 - vec2(uTime * 0.25, -uTime * 0.30);
+  float hC = vn(w1) + 0.5 * vn(w2);
+  vec2 g = vec2(vn(w1 + vec2(0.6, 0.0)) + 0.5 * vn(w2 + vec2(0.6, 0.0)) - hC, vn(w1 + vec2(0.0, 0.6)) + 0.5 * vn(w2 + vec2(0.0, 0.6)) - hC);
+  vec3 n = normalize(vec3(-g.x * 0.9, 1.0, -g.y * 0.9));
+  vec3 R = reflect(-V, n);
+  float fres = pow(1.0 - clamp(V.y, 0.0, 1.0), 3.0) * 0.85 + 0.07;
+  vec3 deep = mix(vec3(0.03, 0.15, 0.25), vec3(0.07, 0.32, 0.40), vn(q * 0.01));
+  float shallow = smoothstep(0.46, 0.60, land);
+  vec3 wat = mix(deep, vec3(0.16, 0.58, 0.58), shallow);
+  vec3 sr = skyRefl(R);
+  vec3 waterD = mix(wat, sr, clamp(fres, 0.0, 1.0));
+  float sd = max(dot(R, uSun), 0.0);
+  waterD += uSunCol * (pow(sd, 260.0) * 3.2 + pow(sd, 22.0) * 0.22) * (1.0 - uNight);
+  float foam = smoothstep(0.016, 0.0, abs(coast + 0.004 + 0.012 * sin(uTime * 0.8 + q.x * 0.05))) * (0.55 + 0.45 * vn(q * 0.09 + uTime * 0.4));
+  waterD = mix(waterD, vec3(0.96), foam * 0.85);
+  vec3 rock = mix(vec3(0.30, 0.27, 0.24), vec3(0.54, 0.47, 0.38), vn(q * 0.02));
+  vec3 grass = mix(vec3(0.14, 0.31, 0.16), vec3(0.30, 0.46, 0.22), vn(q * 0.012 + 3.0));
+  vec3 landD = mix(rock, grass, smoothstep(0.02, 0.12, coast)) * (0.65 + uSun.y * 0.6);
+  landD = mix(landD, vec3(0.82, 0.74, 0.56), smoothstep(0.014, 0.0, coast) * step(0.0, coast));
+  vec3 dayC = mix(waterD, landD, smoothstep(0.0, 0.008, coast));
+  vec3 md = normalize(vec3(0.4, 0.5, -0.75));
+  vec3 nWat = mix(vec3(0.012, 0.022, 0.065), vec3(0.035, 0.02, 0.09), vn(q * 0.01));
+  nWat += vec3(0.65, 0.70, 1.0) * pow(max(dot(R, md), 0.0), 140.0) * 1.8 + sr * 0.45 * fres;
+  vec3 nLand = mix(vec3(0.012, 0.016, 0.035), vec3(0.04, 0.025, 0.07), vn(q * 0.02));
+  nLand += vec3(1.0, 0.62, 0.28) * step(0.992, hash(floor(q * 0.12))) * 0.55;
+  vec3 nightC = mix(nWat, nLand, smoothstep(0.0, 0.008, coast));
   vec3 col = mix(dayC, nightC, uNight);
   float fg = 1.0 - exp(-vDist * vDist * uDens * uDens * 0.7);
   gl_FragColor = vec4(mix(col, uFog, clamp(fg, 0.0, 1.0)), 1.0);
@@ -628,9 +689,22 @@ export function createTile(T) {
     m.userData.s = b.s;
     group.add(m); beams.push(m);
   }
+  // 야경 가로등 볼류메트릭 콘
+  const lampPos = [];
+  for (let k = 0, sL = 18; sL < L; sL += 36, k++) {
+    if (nearGap(sL, 10, 10)) continue;
+    const side = k % 2 === 0 ? -1 : 1, hw = roadHW(sL), x = roadX(sL) + side * (hw + 0.35), y = roadY(sL);
+    lampPos.push([x - side * 2.7, y + 8.0, -sL]);
+  }
+  const coneGeo = new THREE.ConeGeometry(3.4, 8.0, 14, 1, true); coneGeo.translate(0, -4.0, 0);
+  const cones = new THREE.InstancedMesh(coneGeo, new THREE.ShaderMaterial({ uniforms: sharedU(), vertexShader: CONE_VS, fragmentShader: CONE_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), lampPos.length);
+  const _cm = new THREE.Matrix4();
+  lampPos.forEach((p, i) => { _cm.makeTranslation(p[0], p[1], p[2]); cones.setMatrixAt(i, _cm); });
+  cones.instanceMatrix.needsUpdate = true; cones.frustumCulled = false; cones.renderOrder = 6; group.add(cones);
   group.matrixAutoUpdate = true;
-  return { group, chunks, beams, k: -999 };
+  return { group, chunks, beams, cones, k: -999 };
 }
+
 
 
 

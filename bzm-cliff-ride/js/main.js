@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { L, GAPS, roadX, roadDX, roadY, roadDY, roadHW, hasRoad, nearGap, nextGap, mulberry32 } from './track.js?v=3';
-import { U, buildTemplate, createTile, createSky, createClouds } from './world.js?v=3';
-import { createObstacleMesh, createGateMesh, createSpeedLines, createSparks, createBirds } from './entities.js?v=3';
-import { createBike, createEnvMaps } from './bike.js?v=3';
-import { Sound } from './audio.js?v=3';
-import { input, initInput, steerValue } from './input.js?v=3';
+import { L, GAPS, roadX, roadDX, roadY, roadDY, roadHW, hasRoad, nearGap, nextGap, mulberry32 } from './track.js?v=4';
+import { U, buildTemplate, createTile, createSky, createClouds } from './world.js?v=4';
+import { createObstacleMesh, createGateMesh, createSpeedLines, createSparks, createBirds } from './entities.js?v=4';
+import { createBike, createEnvMaps } from './bike.js?v=4';
+import { createPost } from './post.js?v=4';
+import { Sound } from './audio.js?v=4';
+import { input, initInput, steerValue } from './input.js?v=4';
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
@@ -29,6 +30,8 @@ function init() {
   const basePR = Math.min(window.devicePixelRatio || 1, 2);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: basePR < 1.75, powerPreference: 'high-performance', alpha: false });
   renderer.setClearColor(0x000000, 1);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.06;   // 직접 렌더 폴백 경로에 적용(후처리 경로는 그레이딩 패스가 담당)
+  renderer.info.autoReset = false;                                                           // 미러 패스 + 후처리 합산 통계
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0xcdc9cc, 0.002);
   const camera = new THREE.PerspectiveCamera(70, 1, 0.12, 2600);
@@ -49,6 +52,9 @@ function init() {
   const bikeLight = new THREE.PointLight(0x6ad0ff, 0, 16, 1.6); bikeLight.position.set(0, 2.6, 1.8); bike.group.add(bikeLight);
   const lines = createSpeedLines(camera);
   const sparks = createSparks(scene);
+  const puffTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const dust = createSparks(scene, 28, { size: 26, opacity: 0.2, color: 0xcfc4b4, blending: THREE.NormalBlending, grav: -1.5, map: puffTex });
+  let kneeT = 0, dustT = 0, prevBo = false, mirrorFrame = 0; const _tp = new THREE.Vector3();
   const birds = createBirds(scene);
   const sound = new Sound();
 
@@ -56,7 +62,7 @@ function init() {
   const G = {
     mode: 'menu', s: 0, u: 0, y: roadY(0), vy: 0, v: 34, grounded: true, coyote: 0, jumpBuf: 0,
     fuel: 50, boost: 0, hp: 3, inv: 0, combo: 0, maxCombo: 0, comboT: 0, bonus: 0, maxV: 0,
-    steer: 0, camYaw: 0, camU: 0, camLift: 0, shake: 0, time: 0, overT: 0, reason: '', view: qs.get('view') === '1' ? 1 : 3, fall: false, pv: 32, brake: 0, dist0: 0,
+    steer: 0, camYaw: 0, camU: 0, camLift: 0, squash: 0, camDip: 0, shake: 0, time: 0, overT: 0, reason: '', view: qs.get('view') === '1' ? 1 : 3, fall: false, pv: 32, brake: 0, dist0: 0,
     spawnS: 60, rnd: mulberry32(1), gateKeys: new Set(),
   };
   const obstacles = [], gates = [];
@@ -65,6 +71,7 @@ function init() {
   let night = localStorage.getItem('bzm_cliff_theme') === 'night';
   let nightCur = night ? 1 : 0; U.uNight.value = nightCur;
 
+  let post = null;
   /* ───────── 테마 ───────── */
   const FOG_D = new THREE.Color(0.90, 0.80, 0.70), FOG_N = new THREE.Color(0.085, 0.042, 0.15);
   const SC_D = new THREE.Vector3(1.0, 0.72, 0.42), SC_N = new THREE.Vector3(0.5, 0.3, 0.8);
@@ -72,6 +79,7 @@ function init() {
   const DL_D = new THREE.Color(0xffd7a0), DL_N = new THREE.Color(0xb48cff);
   function applyTheme() {
     const n = U.uNight.value;
+    renderer.toneMappingExposure = 1.06 - 0.08 * n; if (post) post.setTheme(n);
     U.uFog.value.copy(FOG_D).lerp(FOG_N, n);
     U.uDens.value = 0.0020 - 0.0006 * n;
     U.uSunCol.value.copy(SC_D).lerp(SC_N, n);
@@ -260,14 +268,14 @@ function init() {
       G.coyote = Math.max(0, G.coyote - dt);
       G.vy -= GRAV * dt; G.y += G.vy * dt;
       if (onRoad && G.y <= gy && prevRel >= -0.7 && G.mode !== 'over') {
-        if (G.vy < -9) { sound.sfx('land'); sparks.emit(roadX(G.s) + G.u, gy + 0.2, 0, 10, 0xffd9a0, 4); G.shake = 0.35; }
+        if (G.vy < -9) { sound.sfx('land'); sparks.emit(roadX(G.s) + G.u, gy + 0.2, 0, 10, 0xffd9a0, 4); G.shake = 0.35; G.squash = Math.min(1, -G.vy / 15); G.camDip = Math.min(0.45, -G.vy * 0.028); dust.emit(roadX(G.s) + G.u, gy + 0.15, 0.6, 8, null, 3.5); }
         G.y = gy; G.vy = 0; G.grounded = true;
       } else if (G.y < gy - 8 && !G.fall && playing) { G.fall = true; gameOver('추락'); }
       else if (G.y < gy - 60 && G.mode === 'menu') { /* 데모 안전장치: 되돌림 */ G.y = gy; G.vy = 0; G.grounded = true; }
     }
     if ((G.mode === 'play' || G.mode === 'menu') && G.jumpBuf > 0 && (G.grounded || G.coyote > 0)) {
       G.vy = JUMP_V; G.grounded = false; G.coyote = 0; G.jumpBuf = 0;
-      if (G.mode === 'play') sound.sfx('jump');
+      if (G.mode === 'play') { sound.sfx('jump'); G.squash = 0.65; }
     }
 
     // 엔티티
@@ -357,8 +365,9 @@ function init() {
     for (const o of obstacles) { const dd = o.s - s; if (dd > 0 && dd < 14 && !o.hit && Math.abs(o.u - G.u) < 2.4 && G.grounded) { brakeT = Math.max(brakeT, 0.7); break; } }
     let gapD = 999, gateD = 999;
     { const ng = nextGap(s); if (ng && ng.d > 0) gapD = ng.d; for (const g of gates) if (!g.done && g.s > s) { gateD = Math.min(gateD, g.s - s); } }
+    G.squash *= Math.exp(-dt * 7); G.camDip *= Math.exp(-dt * 5);
     const kmhBike = G.v * 3.6; G.kmh = kmhBike;
-    if (dt > 0) bike.update(dt, { v: G.v, steer: G.steer, boost: G.boost, brake: brakeT, accel: Math.max(-1, Math.min(1, dv / 10)), night: U.uNight.value, view: G.view, fuel: G.fuel, combo: G.combo, s, u: G.u, hasRoad, gapD, gateD, gates });
+    if (dt > 0) bike.update(dt, { v: G.v, steer: G.steer, boost: G.boost, brake: brakeT, accel: Math.max(-1, Math.min(1, dv / 10)), night: U.uNight.value, view: G.view, fuel: G.fuel, combo: G.combo, s, u: G.u, hasRoad, gapD, gateD, gates, squash: G.squash });
     bike.group.visible = G.view === 1 || (G.inv <= 0 || Math.floor(G.time * 14) % 2 === 0);
     const onR = hasRoad(s);
     bike.blob.visible = onR && G.view === 3;
@@ -366,6 +375,14 @@ function init() {
     const air = Math.max(0, G.y - gy); bike.blob.scale.set(0.8 / (1 + air * 0.12), 1.6 / (1 + air * 0.12), 1);
     bike.blob.material.opacity = 0.35 / (1 + air * 0.25);
     bike.group.updateMatrixWorld(true);
+    if (dt > 0 && G.mode === 'play') {
+      const as = Math.abs(G.steer);
+      if (G.grounded && as > 0.72 && G.v > 24) { kneeT -= dt; if (kneeT <= 0) { kneeT = 0.04; sparks.emit(x + Math.sign(G.steer) * 0.62, gy + 0.16, 0.3, 2, 0xffb040, 3.2); } }
+      if (G.grounded && as > 0.5 && G.v > 24) { dustT -= dt; if (dustT <= 0) { dustT = 0.07; dust.emit(x, gy + 0.12, 1.0, 1, null, 1.6); } }
+      const bo = G.boost > 0.5;
+      if (bo && !prevBo) { for (const sd of [-1, 1]) { bike.tipWorld(sd, _tp); sparks.emit(_tp.x, _tp.y, _tp.z, 4, 0xffa040, 3.5); } sound.sfx('backfire'); }
+      prevBo = bo;
+    }
     // 카메라
     G.camYaw += (hd - G.camYaw) * Math.min(1, dt * 4.5);
     G.camU += (G.u - G.camU) * Math.min(1, dt * 5);
@@ -376,14 +393,14 @@ function init() {
     const sy = Math.sin(G.camYaw), cy = Math.cos(G.camYaw);
     const camBackDist = (aspect < 1 ? 5.8 : 5.5) + vk * 0.6 - G.boost * 0.5;
     const camH = (aspect < 1 ? 2.1 : 2.0);
-    const sh = G.shake * 0.25;
+    const sh = G.shake * 0.25 + G.boost * 0.012;
     const sx = (Math.random() - 0.5) * sh * (1 + G.boost * 0.3), syy = (Math.random() - 0.5) * sh;
     const bobY = G.view === 3 ? Math.max(G.y - 0.4 * (G.y - gy), gy) : G.y;
     if (G.view === 3) {
       _v.set(x + sy * camBackDist - (G.u - G.camU) * 1.0, Math.max(bobY, G.y * 0.6 + gy * 0.4) + camH, camBackDist * cy);
       // 뒤쪽 도로가 더 높을 때(오목 구간) 카메라가 도로를 뚫고 들어가지 않도록 지면 위로 끌어올림
       { let need = -1e9; for (const f of [0.35, 0.7, 1.0, 1.25]) { const sc = s - camBackDist * f; if (hasRoad(sc)) need = Math.max(need, roadY(sc) + 1.5 + (1 - f) * 0.6); }
-        const tl = Math.max(0, need - _v.y); G.camLift += (tl - G.camLift) * Math.min(1, dt * (tl > G.camLift ? 24 : 5)); _v.y += G.camLift; }
+        const tl = Math.max(0, need - _v.y); G.camLift += (tl - G.camLift) * Math.min(1, dt * (tl > G.camLift ? 24 : 5)); _v.y += G.camLift - G.camDip; }
       camera.position.set(_v.x + sx, _v.y + syy, _v.z);
       _t.set(x - sy * 20, G.y + 1.4 + pitchG * 14 * 0.5, -cy * 20);
     }
@@ -400,7 +417,7 @@ function init() {
     sky.position.copy(camera.position);
     clouds.position.set(camera.position.x, 0, camera.position.z);
     U.uOff.value.y = s; U.uTime.value = G.time;
-    lines.update(dt, G.v, G.boost); sparks.update(dt, G.v);
+    lines.update(dt, G.v, G.boost); sparks.update(dt, G.v); dust.update(dt, G.v);
     birds.update(G.time, s);
     // 이펙트 컨텍스트용 theme
     const tn = night ? 1 : 0;
@@ -410,10 +427,11 @@ function init() {
 
   /* ───────── HUD ───────── */
   let hudDirty = true, hudT = 0;
+  let lastPulse = 0;
   const el = { gear: $('hGear'), dist: $('hDist'), spd: $('hSpd'), max: $('hMax'), combo: $('hCombo'), fuel: $('hFuel'), hp: $('hHp').children };
   function hud(dt) {
     hudT -= dt; if (hudT > 0 && !hudDirty) return; hudT = 0.09; hudDirty = false;
-    el.dist.textContent = Math.floor(G.s); el.spd.textContent = Math.round(G.v * 3.6); el.max.textContent = Math.round(G.maxV * 3.6);
+    el.dist.textContent = Math.floor(G.s); { const kk = Math.round(G.v * 3.6); el.spd.textContent = kk; if (kk >= lastPulse + 5 || kk < lastPulse - 12) { if (kk > lastPulse) { el.spd.classList.remove('pulse'); void el.spd.offsetWidth; el.spd.classList.add('pulse'); } lastPulse = kk; } } el.max.textContent = Math.round(G.maxV * 3.6);
     el.fuel.style.width = G.fuel + '%';
     { const k = G.v * 3.6; el.gear.textContent = k < 6 ? 'N' : String(Math.min(6, 1 + Math.floor(k / 42))); }
     for (let i = 0; i < 3; i++) el.hp[i].classList.toggle('off', i >= G.hp);
@@ -428,11 +446,16 @@ function init() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setPixelRatio(basePR * resScale);
     renderer.setSize(w, h, false);
+    if (post) post.setSize(w, h, basePR * resScale);
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   window.addEventListener('resize', applySize);
   window.addEventListener('orientationchange', () => setTimeout(applySize, 120));
   applySize();
+  if (qs.get('post') !== '0') {
+    try { post = createPost(renderer, scene, camera, window.innerWidth, window.innerHeight, basePR * resScale, basePR < 1.75 ? 4 : 0); post.setTheme(U.uNight.value); }
+    catch (e) { post = null; console.log('[BZM] 후처리 비활성(폴백):', e && e.message); }
+  }
 
   /* ───────── 입력 연결 ───────── */
   const muteUI = () => { $('btnMute').classList.toggle('muted', sound.muted); };
@@ -463,7 +486,9 @@ function init() {
     if (G.mode !== 'paused') step(dt);
     syncScene(G.mode === 'paused' ? 0 : dt);
     if (G.mode === 'play' || G.mode === 'over') hud(dt);
-    renderer.render(scene, camera);
+    renderer.info.reset();
+    if (G.view === 1 && G.mode !== 'paused') bike.cockpit.renderMirrors(renderer, scene, [bike.group, bike.blob, lines.lines], mirrorFrame++);
+    if (post && post.enabled) post.render(dt, Math.min(1, G.boost), G.time); else renderer.render(scene, camera);
     if (first) { first = false; $('boot').classList.add('hidden'); toMenu(); }
     // 성능 측정 + 동적 해상도
     emaMs += (dt * 1000 - emaMs) * 0.05; frames++; fpsT += dt;
@@ -471,6 +496,7 @@ function init() {
     chk += dt;
     if (DYN && chk > 1.5 && G.mode !== 'paused') {
       chk = 0;
+      if (post && post.enabled && emaMs > 27 && resScale <= 0.75) { post.enabled = false; console.log('[BZM] 성능 저하 → 후처리 자동 해제'); }
       if (emaMs > 24 && resScale > 0.55) { resScale = Math.max(0.55, resScale - 0.1); applySize(); okRuns = 0; }
       else if (emaMs < 15.5 && resScale < 1) { if (++okRuns >= 3) { resScale = Math.min(1, resScale + 0.05); applySize(); okRuns = 0; } }
       else okRuns = 0;
@@ -478,11 +504,12 @@ function init() {
   }
   requestAnimationFrame(frame);
 
-  window.__bzm = { G, obstacles, gates, renderer, scene, camera, startGame, toMenu, gameOver, setTheme, sound, T, tiles,
+  window.__bzm = { G, obstacles, gates, renderer, scene, camera, post: () => post, startGame, toMenu, gameOver, setTheme, sound, T, tiles,
     stats: () => ({ fps, emaMs, resScale, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geoms: renderer.info.memory.geometries }) };
   if (qs.get('start') === '1') setTimeout(startGame, 400);
   if (qs.get('night') === '1') setTheme(true);
 }
+
 
 
 
