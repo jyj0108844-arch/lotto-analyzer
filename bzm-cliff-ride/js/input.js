@@ -45,3 +45,5 @@ export function steerValue() {
   const k = (input.right ? 1 : 0) - (input.left ? 1 : 0) + input.drag;
   return Math.max(-1, Math.min(1, k));
 }
+
+

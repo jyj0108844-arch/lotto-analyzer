@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { L, GAPS, roadX, roadDX, roadY, roadDY, roadHW, hasRoad, nearGap, nextGap, mulberry32 } from './track.js?v=1';
-import { U, buildTemplate, createTile, createSky, createClouds } from './world.js?v=1';
-import { createBike, createObstacleMesh, createGateMesh, createSpeedLines, createSparks, createBirds } from './entities.js?v=1';
-import { Sound } from './audio.js?v=1';
-import { input, initInput, steerValue } from './input.js?v=1';
+import { L, GAPS, roadX, roadDX, roadY, roadDY, roadHW, hasRoad, nearGap, nextGap, mulberry32 } from './track.js?v=3';
+import { U, buildTemplate, createTile, createSky, createClouds } from './world.js?v=3';
+import { createObstacleMesh, createGateMesh, createSpeedLines, createSparks, createBirds } from './entities.js?v=3';
+import { createBike, createEnvMaps } from './bike.js?v=3';
+import { Sound } from './audio.js?v=3';
+import { input, initInput, steerValue } from './input.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
@@ -30,7 +31,7 @@ function init() {
   renderer.setClearColor(0x000000, 1);
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0xcdc9cc, 0.002);
-  const camera = new THREE.PerspectiveCamera(70, 1, 0.3, 2600);
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.12, 2600);
   scene.add(camera);
 
   const hemi = new THREE.HemisphereLight(0xbfd2ff, 0x8a6a4a, 1.0); scene.add(hemi);
@@ -43,7 +44,8 @@ function init() {
   tiles.forEach((t) => scene.add(t.group));
   console.log('[BZM] 도시 인스턴스(루프 1회분):', T.totalInstances, '× 타일 3개 공유');
 
-  const bike = createBike(); scene.add(bike.group); scene.add(bike.blob);
+  const envs = createEnvMaps(renderer);
+  const bike = createBike(envs); scene.add(bike.group); scene.add(bike.blob);
   const bikeLight = new THREE.PointLight(0x6ad0ff, 0, 16, 1.6); bikeLight.position.set(0, 2.6, 1.8); bike.group.add(bikeLight);
   const lines = createSpeedLines(camera);
   const sparks = createSparks(scene);
@@ -54,7 +56,7 @@ function init() {
   const G = {
     mode: 'menu', s: 0, u: 0, y: roadY(0), vy: 0, v: 34, grounded: true, coyote: 0, jumpBuf: 0,
     fuel: 50, boost: 0, hp: 3, inv: 0, combo: 0, maxCombo: 0, comboT: 0, bonus: 0, maxV: 0,
-    steer: 0, camYaw: 0, camU: 0, shake: 0, time: 0, overT: 0, reason: '', view: 3, fall: false, dist0: 0,
+    steer: 0, camYaw: 0, camU: 0, camLift: 0, shake: 0, time: 0, overT: 0, reason: '', view: qs.get('view') === '1' ? 1 : 3, fall: false, pv: 32, brake: 0, dist0: 0,
     spawnS: 60, rnd: mulberry32(1), gateKeys: new Set(),
   };
   const obstacles = [], gates = [];
@@ -64,10 +66,10 @@ function init() {
   let nightCur = night ? 1 : 0; U.uNight.value = nightCur;
 
   /* ───────── 테마 ───────── */
-  const FOG_D = new THREE.Color(0.90, 0.80, 0.70), FOG_N = new THREE.Color(0.03, 0.018, 0.07);
+  const FOG_D = new THREE.Color(0.90, 0.80, 0.70), FOG_N = new THREE.Color(0.085, 0.042, 0.15);
   const SC_D = new THREE.Vector3(1.0, 0.72, 0.42), SC_N = new THREE.Vector3(0.5, 0.3, 0.8);
   const HS_D = new THREE.Color(0xbfd2ff), HS_N = new THREE.Color(0x3a2a7a), HG_D = new THREE.Color(0x8a6a4a), HG_N = new THREE.Color(0x1a0f33);
-  const DL_D = new THREE.Color(0xffd7a0), DL_N = new THREE.Color(0x9a6aff);
+  const DL_D = new THREE.Color(0xffd7a0), DL_N = new THREE.Color(0xb48cff);
   function applyTheme() {
     const n = U.uNight.value;
     U.uFog.value.copy(FOG_D).lerp(FOG_N, n);
@@ -75,8 +77,8 @@ function init() {
     U.uSunCol.value.copy(SC_D).lerp(SC_N, n);
     scene.fog.color.copy(U.uFog.value); scene.fog.density = U.uDens.value;
     bikeLight.intensity = 32 * n;
-    hemi.color.copy(HS_D).lerp(HS_N, n); hemi.groundColor.copy(HG_D).lerp(HG_N, n); hemi.intensity = 1.0 - 0.62 * n;
-    sun.color.copy(DL_D).lerp(DL_N, n); sun.intensity = 1.8 - 1.4 * n;
+    hemi.color.copy(HS_D).lerp(HS_N, n); hemi.groundColor.copy(HG_D).lerp(HG_N, n); hemi.intensity = 1.0 - 0.52 * n;
+    sun.color.copy(DL_D).lerp(DL_N, n); sun.intensity = 1.8 - 0.95 * n;
   }
   applyTheme();
   function setTheme(nt) {
@@ -314,7 +316,7 @@ function init() {
   }
 
   /* ───────── 렌더 동기화 ───────── */
-  const _v = new THREE.Vector3(), _t = new THREE.Vector3();
+  const _v = new THREE.Vector3(), _t = new THREE.Vector3(), _e = new THREE.Euler();
   function syncScene(dt) {
     const s = G.s;
     // 타일 (720m 심리스 루프) 배치
@@ -346,40 +348,54 @@ function init() {
     const pitch = G.grounded ? pitchG : Math.max(-0.5, Math.min(0.5, G.vy * 0.025 + pitchG * 0.5));
     bike.group.position.set(x, G.y, 0);
     bike.group.rotation.order = 'YXZ';
-    bike.group.rotation.set(pitch, hd - G.steer * 0.18, -G.steer * 0.5 * (G.grounded ? 1 : 0.6));
-    bike.rear.rotation.x += G.v * dt / 0.4; bike.front.rotation.x += G.v * dt / 0.4;
-    bike.flame.visible = G.boost > 0.25; bike.flame.scale.set(1, 0.7 + G.boost * 0.8 + Math.random() * 0.2, 1);
-    bike.group.visible = G.view === 3 && (G.inv <= 0 || Math.floor(G.time * 14) % 2 === 0);
+    const roll = -G.steer * 0.32 * (G.grounded ? 1 : 0.6);
+    bike.group.rotation.set(pitch, hd - G.steer * 0.18, roll);
+    // 브레이크/가속 판단 (테일램프·자세)
+    const dv = dt > 0 ? (G.v - G.pv) / dt : 0; G.pv = G.v;
+    let brakeT = Math.max(0, Math.min(1, -dv / 5));
+    if (G.inv > 1.0 || G.mode === 'over') brakeT = 1;
+    for (const o of obstacles) { const dd = o.s - s; if (dd > 0 && dd < 14 && !o.hit && Math.abs(o.u - G.u) < 2.4 && G.grounded) { brakeT = Math.max(brakeT, 0.7); break; } }
+    let gapD = 999, gateD = 999;
+    { const ng = nextGap(s); if (ng && ng.d > 0) gapD = ng.d; for (const g of gates) if (!g.done && g.s > s) { gateD = Math.min(gateD, g.s - s); } }
+    const kmhBike = G.v * 3.6; G.kmh = kmhBike;
+    if (dt > 0) bike.update(dt, { v: G.v, steer: G.steer, boost: G.boost, brake: brakeT, accel: Math.max(-1, Math.min(1, dv / 10)), night: U.uNight.value, view: G.view, fuel: G.fuel, combo: G.combo, s, u: G.u, hasRoad, gapD, gateD, gates });
+    bike.group.visible = G.view === 1 || (G.inv <= 0 || Math.floor(G.time * 14) % 2 === 0);
     const onR = hasRoad(s);
     bike.blob.visible = onR && G.view === 3;
     bike.blob.position.set(x, gy + 0.06, 0); bike.blob.rotation.set(-Math.PI / 2 + pitchG, hd, 0, 'YXZ');
-    const air = Math.max(0, G.y - gy); bike.blob.scale.set(0.7 / (1 + air * 0.12), 1.4 / (1 + air * 0.12), 1);
+    const air = Math.max(0, G.y - gy); bike.blob.scale.set(0.8 / (1 + air * 0.12), 1.6 / (1 + air * 0.12), 1);
     bike.blob.material.opacity = 0.35 / (1 + air * 0.25);
-
+    bike.group.updateMatrixWorld(true);
     // 카메라
     G.camYaw += (hd - G.camYaw) * Math.min(1, dt * 4.5);
     G.camU += (G.u - G.camU) * Math.min(1, dt * 5);
     const vk = Math.min(1, Math.max(0, (G.v - 30) / 40));
     const aspect = camera.aspect;
-    camera.fov = (aspect < 1 ? 84 : 62) + vk * 10 + G.boost * 8;
+    camera.fov = (G.view === 1 ? (aspect < 1 ? 98 : 72) : (aspect < 1 ? 76 : 58)) + vk * 10 + G.boost * 8;
     camera.updateProjectionMatrix();
     const sy = Math.sin(G.camYaw), cy = Math.cos(G.camYaw);
-    const camBackDist = (aspect < 1 ? 8.2 : 7.0) + vk * 0.8 - G.boost * 0.6;
-    const camH = (aspect < 1 ? 3.3 : 2.7);
+    const camBackDist = (aspect < 1 ? 5.8 : 5.5) + vk * 0.6 - G.boost * 0.5;
+    const camH = (aspect < 1 ? 2.1 : 2.0);
     const sh = G.shake * 0.25;
     const sx = (Math.random() - 0.5) * sh * (1 + G.boost * 0.3), syy = (Math.random() - 0.5) * sh;
     const bobY = G.view === 3 ? Math.max(G.y - 0.4 * (G.y - gy), gy) : G.y;
     if (G.view === 3) {
       _v.set(x + sy * camBackDist - (G.u - G.camU) * 1.0, Math.max(bobY, G.y * 0.6 + gy * 0.4) + camH, camBackDist * cy);
+      // 뒤쪽 도로가 더 높을 때(오목 구간) 카메라가 도로를 뚫고 들어가지 않도록 지면 위로 끌어올림
+      { let need = -1e9; for (const f of [0.35, 0.7, 1.0, 1.25]) { const sc = s - camBackDist * f; if (hasRoad(sc)) need = Math.max(need, roadY(sc) + 1.5 + (1 - f) * 0.6); }
+        const tl = Math.max(0, need - _v.y); G.camLift += (tl - G.camLift) * Math.min(1, dt * (tl > G.camLift ? 24 : 5)); _v.y += G.camLift; }
       camera.position.set(_v.x + sx, _v.y + syy, _v.z);
       _t.set(x - sy * 20, G.y + 1.4 + pitchG * 14 * 0.5, -cy * 20);
-    } else {
-      camera.position.set(x - sy * 0.3 + sx, G.y + 1.75 + syy, 0.3 * cy);
-      _t.set(x - sy * 30, G.y + 1.6 + pitchG * 10, -cy * 30);
     }
-    const roll = -G.steer * 0.06 * (0.4 + vk);
-    camera.up.set(Math.sin(roll), Math.cos(roll), 0);
-    camera.lookAt(_t);
+    if (G.view === 3) {
+      const rl = -roll * 0.4;
+      camera.up.set(Math.sin(rl), Math.cos(rl), 0);
+      camera.lookAt(_t);
+    } else {
+      _v.set(0, 1.58, 0.0); bike.group.localToWorld(_v);
+      camera.position.set(_v.x + sx, _v.y + syy, _v.z);
+      _e.set(pitch * 0.7 - 0.17, hd - G.steer * 0.1, roll * 0.45, 'YXZ'); camera.quaternion.setFromEuler(_e);
+    }
     if (window.__dbgCam) { const d = window.__dbgCam; camera.position.set(d.pos[0], d.pos[1], d.pos[2]); camera.up.set(0, 1, 0); camera.lookAt(d.tgt[0], d.tgt[1], d.tgt[2]); if (d.fov) { camera.fov = d.fov; camera.updateProjectionMatrix(); } }
     sky.position.copy(camera.position);
     clouds.position.set(camera.position.x, 0, camera.position.z);
@@ -394,11 +410,12 @@ function init() {
 
   /* ───────── HUD ───────── */
   let hudDirty = true, hudT = 0;
-  const el = { dist: $('hDist'), spd: $('hSpd'), max: $('hMax'), combo: $('hCombo'), fuel: $('hFuel'), hp: $('hHp').children };
+  const el = { gear: $('hGear'), dist: $('hDist'), spd: $('hSpd'), max: $('hMax'), combo: $('hCombo'), fuel: $('hFuel'), hp: $('hHp').children };
   function hud(dt) {
     hudT -= dt; if (hudT > 0 && !hudDirty) return; hudT = 0.09; hudDirty = false;
     el.dist.textContent = Math.floor(G.s); el.spd.textContent = Math.round(G.v * 3.6); el.max.textContent = Math.round(G.maxV * 3.6);
     el.fuel.style.width = G.fuel + '%';
+    { const k = G.v * 3.6; el.gear.textContent = k < 6 ? 'N' : String(Math.min(6, 1 + Math.floor(k / 42))); }
     for (let i = 0; i < 3; i++) el.hp[i].classList.toggle('off', i >= G.hp);
     el.combo.innerHTML = '콤보 <b>x' + G.combo + '</b>';
     el.combo.classList.toggle('on', G.combo > 0);
@@ -466,6 +483,16 @@ function init() {
   if (qs.get('start') === '1') setTimeout(startGame, 400);
   if (qs.get('night') === '1') setTheme(true);
 }
+
+
+
+
+
+
+
+
+
+
 
 
 

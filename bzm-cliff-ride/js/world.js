@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { L, roadX, roadDX, roadY, roadDY, roadHW, GAPS, hasRoad, vnoise, mulberry32 } from './track.js?v=1';
+import { L, roadX, roadDX, roadY, roadDY, roadHW, GAPS, hasRoad, nearGap, vnoise, mulberry32 } from './track.js?v=3';
 
 // 모든 셰이더가 공유하는 유니폼(테마 전환·시간)
 export const U = {
   uSun: { value: new THREE.Vector3(-0.38, 0.46, -0.80).normalize() },
-  uSunCol: { value: new THREE.Vector3(1.0, 0.78, 0.5) },
-  uFog: { value: new THREE.Color(0.80, 0.79, 0.80) },
+  uSunCol: { value: new THREE.Vector3(1.0, 0.76, 0.46) },
+  uFog: { value: new THREE.Color(0.90, 0.80, 0.70) },
   uDens: { value: 0.0020 },
   uNight: { value: 0 },
   uTime: { value: 0 },
@@ -20,100 +20,230 @@ float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y); }
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<3;i++){ s+=a*vn(p); p=p*2.03+17.1; a*=.5; } return s; }
 `;
+const SKYREFL = `
+vec3 skyRefl(vec3 r){
+  float h = clamp(r.y, 0.0, 1.0);
+  vec3 zen = vec3(0.16, 0.36, 0.76);
+  vec3 day = mix(uFog, zen, pow(h, 0.5));
+  float sd = max(dot(r, uSun), 0.0);
+  day += vec3(1.0, 0.6, 0.25) * pow(sd, 5.0) * 0.55 + vec3(1.0, 0.86, 0.62) * pow(sd, 48.0) * 0.9;
+  vec3 night = mix(vec3(0.12, 0.05, 0.18), vec3(0.01, 0.01, 0.04), pow(h, 0.45));
+  night += vec3(0.5, 0.3, 0.8) * pow(max(dot(r, normalize(vec3(0.4, 0.5, -0.75))), 0.0), 20.0) * 0.5;
+  return mix(day, night, uNight);
+}`;
 
-/* ───────── 도시 블록 머티리얼 (InstancedMesh 전용, 창문은 셰이더로 그림) ───────── */
+/* ───────── 도시 블록 머티리얼 (InstancedMesh 전용, 창문·반사는 셰이더) ───────── */
 const CITY_VS = `
 attribute vec3 aCol; attribute float aWin;
-varying vec3 vCol; varying vec3 vWN; varying vec3 vLoc; varying vec3 vLN; varying float vWin; varying float vDist; varying float vWy;
+varying vec3 vCol; varying vec3 vWN; varying vec3 vLoc; varying vec3 vLN; varying vec3 vSc; varying vec3 vWorld; varying float vWin; varying float vDist; varying float vWy;
 void main(){
   mat4 im = instanceMatrix;
   vec3 sc = vec3(length(im[0].xyz), length(im[1].xyz), length(im[2].xyz));
   vec4 wp = modelMatrix * im * vec4(position, 1.0);
   vWN = normalize(mat3(modelMatrix) * mat3(im) * normal);
-  vLoc = position * sc; vLN = normal; vCol = aCol; vWin = aWin; vWy = wp.y;
+  vLoc = position * sc; vLN = normal; vSc = sc; vCol = aCol; vWin = aWin; vWy = wp.y; vWorld = wp.xyz;
   vec4 mv = viewMatrix * wp; vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
 }`;
 const CITY_FS = `
 ${UDECL}
 ${NOISE}
-varying vec3 vCol; varying vec3 vWN; varying vec3 vLoc; varying vec3 vLN; varying float vWin; varying float vDist; varying float vWy;
+${SKYREFL}
+varying vec3 vCol; varying vec3 vWN; varying vec3 vLoc; varying vec3 vLN; varying vec3 vSc; varying vec3 vWorld; varying float vWin; varying float vDist; varying float vWy;
 void main(){
   vec3 n = normalize(vWN);
+  vec3 V = normalize(cameraPosition - vWorld);
   float ndl = max(dot(n, uSun), 0.0);
   float up = n.y * 0.5 + 0.5;
-  vec3 amb = mix(vec3(0.46,0.50,0.62), vec3(0.80,0.72,0.62), up);
-  vec3 dayC = vCol * (amb + uSunCol * ndl * 1.35);
-  vec3 nightC = vCol * (vec3(0.11,0.10,0.18) + vec3(0.9,0.5,0.8) * ndl * 0.05);
+  float fg = 1.0 - exp(-vDist * vDist * uDens * uDens);
+  fg = max(fg, smoothstep(-70.0, -270.0, vWy) * 0.30);
+  fg = clamp(fg, 0.0, 1.0);
+  // 가로등 헤드
+  if (vWin < -0.5 && vWin > -1.5) {
+    vec3 lc = mix(vec3(1.0, 0.86, 0.62) * 0.9, vec3(1.0, 0.78, 0.42) * 2.6, uNight);
+    gl_FragColor = vec4(mix(lc, uFog, fg), 1.0); return;
+  }
+  // 금속 가드레일: 하늘/햇살 반사
+  if (vWin < -1.5) {
+    vec3 R = reflect(-V, n);
+    float fr = 0.30 + 0.70 * pow(1.0 - abs(dot(n, V)), 3.0);
+    vec3 base = vec3(0.62, 0.60, 0.56);
+    vec3 lit = base * (vec3(0.38, 0.42, 0.5) + uSunCol * ndl * 0.8);
+    vec3 col = mix(lit, skyRefl(R) * 1.1, fr * 0.6);
+    col += uSunCol * pow(max(dot(R, uSun), 0.0), 24.0) * 0.9 * (1.0 - uNight);
+    col = mix(col, col * vec3(0.08, 0.1, 0.2) * 3.0, uNight);
+    gl_FragColor = vec4(mix(col, uFog, fg), 1.0); return;
+  }
+  float lum = dot(vCol, vec3(0.3, 0.55, 0.15));
+  vec3 amb = mix(vec3(0.54, 0.58, 0.70), vec3(0.92, 0.80, 0.66), up);
+  vec3 dayC = vCol * (amb + uSunCol * ndl * 1.50);
+  vec3 navy = mix(vec3(0.020, 0.032, 0.085), vec3(0.085, 0.115, 0.235), clamp(lum * 1.35, 0.0, 1.0));
+  vec3 nightC = navy * (0.65 + 0.7 * up) + vec3(0.30, 0.16, 0.45) * ndl * 0.05;
   vec3 col = mix(dayC, nightC, uNight);
-  if (vWin < 0.5) {
+  if (abs(vWin) < 0.5) {            // 아치·석재·구조물: 석회암 웨더링
     vec2 suv = abs(vLN.y) > 0.5 ? vec2(vLoc.x, vLoc.z) : (abs(vLN.x) > 0.5 ? vec2(vLoc.z, vLoc.y) : vec2(vLoc.x, vLoc.y));
     vec2 sg = suv / vec2(3.4, 1.7); float row = floor(sg.y); sg.x += mod(row, 2.0) * 0.5;
     vec2 sid = floor(sg); vec2 sf = fract(sg);
     float sl = max(step(sf.x, 0.05), step(sf.y, 0.09));
-    col *= (1.0 - sl * 0.30) * (0.88 + 0.24 * hash(sid + vCol.xy * 9.0));
+    float weather = 0.78 + 0.30 * vn(vec2(vLoc.x * 0.22 + vCol.r * 9.0, vLoc.y * 0.07 + vLoc.z * 0.1));
+    float streak = 0.86 + 0.14 * vn(vec2(vLoc.x * 1.7 + vCol.g * 31.0, vLoc.y * 0.04));
+    col *= (1.0 - sl * 0.30) * (0.88 + 0.24 * hash(sid + vCol.xy * 9.0)) * weather * streak;
+    col *= mix(1.0, 0.82, smoothstep(0.55, -0.4, n.y) * 0.8);
   }
   col *= 1.0 - smoothstep(-40.0, -240.0, vWy) * 0.5;
   if (vWin > 0.5 && abs(vLN.y) < 0.5) {
-    vec2 uv = abs(vLN.x) > 0.5 ? vec2(vLoc.z, vLoc.y) : vec2(vLoc.x, vLoc.y);
-    vec2 p = uv / vec2(3.2, 3.8) + vec2(vWin * 7.31, vWin * 3.17);
+    bool facex = abs(vLN.x) > 0.5;
+    vec2 uv = facex ? vec2(vLoc.z, vLoc.y) : vec2(vLoc.x, vLoc.y);
+    float faceW = facex ? vSc.z : vSc.x;
+    vec2 cell = vec2(2.7, 3.6);
+    vec2 p = uv / cell + vec2(vWin * 7.31, vWin * 3.17);
     vec2 id = floor(p); vec2 f = fract(p);
-    float win = step(0.2, f.x) * step(f.x, 0.8) * step(0.22, f.y) * step(f.y, 0.78);
+    float inWin = step(0.27, f.x) * step(f.x, 0.73) * step(0.20, f.y) * step(f.y, 0.82);
+    float inFrame = step(0.21, f.x) * step(f.x, 0.79) * step(0.14, f.y) * step(f.y, 0.88) - inWin;
+    float slab = step(f.y, 0.07);
+    float pil = step(mod(id.x, 4.0), 0.5) * step(f.x, 0.16);
     float r = hash(id + vec2(vWin));
-    float lit = mix(step(0.80, r), step(0.38, r), uNight);
-    vec3 hue = 0.55 + 0.45 * cos(6.2831 * (hash(id.yx + vWin) + vec3(0.0, 0.33, 0.67)));
-    vec3 litCol = mix(vec3(1.0, 0.74, 0.40), hue * 1.35 + 0.15, uNight);
-    vec3 glass = mix(vec3(0.12,0.17,0.26) * (0.55 + ndl * 1.1), vec3(0.025,0.025,0.05), uNight);
-    vec3 wc = mix(glass, litCol, lit);
-    wc += (1.0 - lit) * uSunCol * pow(ndl, 4.0) * 0.45 * (1.0 - uNight);
-    col = mix(col, wc, win * 0.93);
+    // 건물별 · 층별 조명 편차 (야경)
+    float bh1 = hash(vec2(vWin, 11.3)), bh2 = hash(vec2(vWin, 27.9)), bh3 = hash(vec2(vWin, 5.1));
+    float ratio = mix(0.20, 0.60, bh1);
+    ratio *= mix(1.0, 0.07, step(0.84, bh2));          // 불 꺼진 어두운 타워
+    float bandH = 2.0 + floor(bh3 * 4.0);
+    float bandR = hash(vec2(floor(id.y / bandH), vWin * 1.7));
+    float band = bandR > 0.78 ? 2.4 : (bandR < 0.30 ? 0.25 : 1.0);   // 일부 층만 밝은 밴드
+    float lit = mix(step(0.86, r), step(1.0 - clamp(ratio * band, 0.0, 0.95), r), uNight);
+    vec3 R = reflect(-V, n);
+    vec3 sr = skyRefl(R);
+    vec3 glass = mix(vec3(0.20, 0.27, 0.36), sr * 0.95, 0.55) * (0.50 + 0.55 * f.y);
+    glass += uSunCol * pow(max(dot(R, uSun), 0.0), 8.0) * 0.55;
+    float sw = smoothstep(0.0, 0.10, 0.5 - abs(fract((uv.x + uv.y * 0.55) / 19.0 + vWin) - 0.5));
+    glass += sw * 0.10 * (1.0 - uNight);
+    vec3 glassN = vec3(0.016, 0.022, 0.058) + sr * 0.10 * (0.6 + 0.8 * hash(id + 3.1));
+    float tone = hash(id.yx + vWin * 1.7);
+    vec3 amber = vec3(1.0, 0.72, 0.36) * (0.9 + 0.5 * tone);
+    vec3 cool = vec3(0.82, 0.92, 1.0);
+    vec3 neonC = tone > 0.5 ? vec3(0.2, 0.95, 1.0) : vec3(1.0, 0.25, 0.85);
+    float wb = 0.45 + 1.0 * hash(id * 1.31 + vWin);
+    vec3 pinkW = vec3(1.0, 0.62, 0.55);
+    vec3 litN = tone > 0.80 ? cool * (1.05 * wb) : (tone < 0.05 ? neonC * 1.0 : (tone < 0.12 ? pinkW * wb : amber * (1.25 * wb)));
+    vec3 litD = amber * 0.95;
+    vec3 wc = mix(mix(glass, litD, lit), mix(glassN, litN, lit), uNight);
+    float winA = inWin;
+    vec3 frameC = col * 0.55;
+    col = mix(col, frameC, inFrame * 0.9);
+    col = mix(col, col * 0.62, max(slab, pil * 0.55));
+    col = mix(col, wc, winA * 0.94);
+    // 야경 네온 액센트: 일부 건물에 시안/마젠타 수직 간판
+    float nh = hash(vec2(vWin, 3.7));
+    float edge = abs(uv.x) - (faceW * 0.5 - 0.7);
+    float segy = step(fract(uv.y / 14.0 + nh * 5.0), 0.78);
+    float strip = step(0.0, edge) * step(edge, 0.34) * step(0.935, nh) * segy;
+    vec3 nc = nh > 0.975 ? vec3(0.1, 0.9, 1.0) : (nh > 0.955 ? vec3(1.0, 0.22, 0.75) : vec3(1.0, 0.62, 0.18));
+    col += nc * strip * (1.5 + 0.3 * sin(uTime * 3.0 + vWin)) * uNight;
+    // 하층부 도시 불빛 번짐
+    col += vec3(1.0, 0.55, 0.22) * 0.05 * uNight * smoothstep(40.0, -80.0, vWy);
   }
-  float fg = 1.0 - exp(-vDist * vDist * uDens * uDens);
-  fg = max(fg, smoothstep(-70.0, -270.0, vWy) * 0.30);
-  gl_FragColor = vec4(mix(col, uFog, clamp(fg, 0.0, 1.0)), 1.0);
+  if (vWin > 0.5 && vLN.y > 0.5 && uNight > 0.01) {      // 옥상 경비등 (붉은 점멸)
+    float bh = hash(vec2(vWin, 41.7));
+    vec2 rp = vec2(vLoc.x / max(vSc.x, 1.0), vLoc.z / max(vSc.z, 1.0));
+    float d = length(vec2(vLoc.x - 0.30 * vSc.x, vLoc.z - 0.30 * vSc.z));
+    float blink = 0.55 + 0.45 * sin(uTime * 2.2 + bh * 40.0);
+    col += vec3(1.0, 0.12, 0.08) * smoothstep(1.2, 0.2, d) * step(0.55, bh) * blink * 3.0 * uNight;
+  }
+  gl_FragColor = vec4(mix(col, uFog, fg), 1.0);
 }`;
 
-/* ───────── 도로 ───────── */
+/* ───────── 도로: 젖은 아스팔트 + 하늘/햇살 반사 ───────── */
+const gapExpr = GAPS.map((g) => `(m > ${(g[0] - 10).toFixed(1)} && m < ${(g[0] + g[1] + 10).toFixed(1)})`).join(' || ');
 const ROAD_VS = `
 attribute float aHW; attribute float aK;
-varying vec2 vUv; varying float vK; varying float vHW; varying float vDist; varying float vWy;
+varying vec2 vUv; varying float vK; varying float vHW; varying float vDist; varying float vWy; varying vec3 vWorld;
 void main(){
   vUv = uv; vK = aK; vHW = aHW;
-  vec4 wp = modelMatrix * vec4(position, 1.0); vWy = wp.y;
+  vec4 wp = modelMatrix * vec4(position, 1.0); vWy = wp.y; vWorld = wp.xyz;
   vec4 mv = viewMatrix * wp; vDist = length(mv.xyz);
   gl_Position = projectionMatrix * mv;
 }`;
 const ROAD_FS = `
 ${UDECL}
 ${NOISE}
-varying vec2 vUv; varying float vK; varying float vHW; varying float vDist; varying float vWy;
+${SKYREFL}
+varying vec2 vUv; varying float vK; varying float vHW; varying float vDist; varying float vWy; varying vec3 vWorld;
+float lampOk(float m){ return (${gapExpr}) ? 0.0 : 1.0; }
+float lampPool(float s, float lat){
+  float k0 = floor((s - 18.0) / 36.0 + 0.5); float tot = 0.0;
+  for (int i = -1; i <= 1; i++) {
+    float k = k0 + float(i); float sk = 18.0 + 36.0 * k;
+    float side = mod(k, 2.0) < 0.5 ? -1.0 : 1.0;
+    float dx = (s - sk) / 8.5, dl = (lat - side * (vHW - 2.2)) / 6.5;
+    tot += exp(-(dx * dx + dl * dl)) * lampOk(sk);
+  }
+  return tot;
+}
+float lampStreak(float s, float lat){
+  float k0 = floor((s - 18.0) / 36.0 + 0.5); float tot = 0.0;
+  for (int i = -1; i <= 1; i++) {
+    float k = k0 + float(i); float sk = 18.0 + 36.0 * k;
+    float side = mod(k, 2.0) < 0.5 ? -1.0 : 1.0;
+    float dx = (s - sk + 6.0) / 17.0, dl = (lat - side * (vHW - 4.2)) / 1.5;
+    tot += exp(-(dx * dx + dl * dl)) * lampOk(sk);
+  }
+  return tot;
+}
 void main(){
   float lat = vUv.x; float s = vUv.y;
-  vec3 col; float ndl; float emis = 0.0;
+  vec3 col;
   if (vK < 0.5) {
-    vec2 g = vec2(lat / 1.7, s / 2.4); vec2 id = floor(g); vec2 f = fract(g);
-    float b = hash(id + floor(s / 48.0));
-    vec3 stone = mix(vec3(0.50,0.45,0.40), vec3(0.64,0.56,0.46), b);
-    stone *= 0.9 + 0.2 * vn(vec2(lat * 1.3, s * 0.7));
-    stone *= 1.0 - clamp(step(f.x, 0.04) + step(f.y, 0.05), 0.0, 1.0) * 0.22;
+    vec3 V = normalize(cameraPosition - vWorld);
     float a = abs(lat);
-    float dash = step(fract(s / 9.0), 0.5) * step(a, 0.14);
+    float grain = hash(floor(vec2(lat * 16.0, s * 16.0)));
+    float broad = fbm(vec2(lat * 0.35, s * 0.09));
+    vec3 asph = mix(vec3(0.115, 0.113, 0.12), vec3(0.235, 0.22, 0.215), broad) * (0.84 + 0.32 * grain);
+    float track = exp(-pow((a - vHW * 0.30) / (vHW * 0.13), 2.0));
+    float crk = abs(vn(vec2(lat * 0.9 + s * 0.15, s * 0.5)) - 0.5);
+    float crack = 1.0 - smoothstep(0.0, 0.02, crk);
+    asph *= 1.0 - crack * 0.6;
+    vec2 pc = vec2(floor(lat / 3.2 + 0.5), floor(s / 11.0));
+    float patchM = step(0.87, hash(pc));
+    asph = mix(asph, asph * vec3(0.62, 0.6, 0.6), patchM * 0.8);
+    float pud = smoothstep(0.56, 0.68, fbm(vec2(lat * 0.5, s * 0.13) + 3.0)) * (0.35 + track * 0.8);
+    float dash = step(fract(s / 12.0), 0.30) * step(a, 0.085);
     float edgeB = step(vHW - 0.95, a) * step(a, vHW - 0.55);
     float curb = step(vHW - 0.45, a);
-    stone = mix(stone, vec3(0.97, 0.80, 0.42), dash);
-    stone = mix(stone, vec3(0.94, 0.90, 0.82), edgeB * 0.9);
-    stone = mix(stone, vec3(0.34, 0.30, 0.28), curb);
-    emis = dash * 0.9 + edgeB;
-    ndl = max(uSun.y, 0.0);
-    col = stone;
-    vec3 dayC = col * (vec3(0.50,0.52,0.58) + uSunCol * ndl * 0.85);
-    vec3 nightC = col * vec3(0.10,0.10,0.16) + mix(vec3(0.1,0.9,1.0), vec3(1.0,0.3,0.8), dash) * emis * 1.1;
-    col = mix(dayC, nightC, uNight);
+    float wear = smoothstep(0.22, 0.7, vn(vec2(lat * 3.0, s * 1.3)));
+    vec3 base = asph;
+    base = mix(base, vec3(0.96, 0.74, 0.34) * (0.5 + 0.5 * wear), dash * 0.95);
+    base = mix(base, vec3(0.92, 0.89, 0.80) * (0.45 + 0.55 * wear), edgeB * 0.92);
+    base = mix(base, vec3(0.30, 0.27, 0.25) * (0.8 + 0.4 * grain), curb);
+    float ndl = max(uSun.y, 0.0);
+    vec3 dayD = base * (vec3(0.42, 0.45, 0.54) + uSunCol * ndl * 0.8);
+    vec3 nightD = base * vec3(0.085, 0.09, 0.15);
+    float pool = lampPool(s, lat);
+    nightD += vec3(1.0, 0.72, 0.40) * pool * 0.70 * (0.45 + base.r * 1.1);
+    dayD += vec3(1.0, 0.8, 0.5) * pool * 0.04;
+    vec3 diff = mix(dayD, nightD, uNight);
+    vec3 R = reflect(-V, vec3(0.0, 1.0, 0.0));
+    float rough = mix(0.88, 0.22, clamp(max(pud, track * 0.55), 0.0, 1.0));
+    float paint = clamp(dash + edgeB + curb, 0.0, 1.0);
+    float fres = pow(1.0 - max(V.y, 0.0), 4.0) * 0.9 + 0.035;
+    float refl = fres * (1.0 - rough * 0.78) * (1.0 - paint * 0.75);
+    vec3 sr = skyRefl(R);
+    col = mix(diff, sr, clamp(refl, 0.0, 0.92));
+    float spec = pow(max(dot(R, uSun), 0.0), mix(30.0, 420.0, 1.0 - rough)) * (1.0 - rough) * 2.4 * (1.0 - uNight);
+    col += uSunCol * spec * (1.0 - paint * 0.7);
+    col += vec3(1.0, 0.72, 0.40) * pool * refl * 1.5 * uNight;
+    // 젖은 아스팔트의 길게 늘어진 가로등 반사 스트립
+    float wet = clamp(0.30 + pud * 1.1 + track * 0.55, 0.0, 1.0);
+    col += vec3(1.0, 0.76, 0.46) * lampStreak(s, lat) * wet * (0.35 + 0.65 * fres) * 1.0 * uNight * (1.0 - paint * 0.5);
+    // 중앙 점선: 따뜻한 앰버/화이트 (가로등 빛 아래서 더 밝음)
+    col += vec3(1.0, 0.80, 0.50) * dash * (0.30 + pool * 0.7) * (0.6 + 0.4 * wear) * uNight;
+    // 엣지 라인: 얇고 은은한 시안 액센트
+    col += vec3(0.30, 0.75, 0.95) * edgeB * (0.20 + pool * 0.3) * uNight * 0.7;
   } else {
     float sh = 1.0 - (vK - 1.0) * 0.5;
-    vec3 stone = mix(vec3(0.46,0.40,0.35), vec3(0.58,0.50,0.42), hash(floor(vec2(vUv.y / 3.0, 1.0))));
+    vec3 stone = mix(vec3(0.50, 0.44, 0.38), vec3(0.62, 0.54, 0.45), hash(floor(vec2(vUv.y / 3.0, 1.0))));
+    stone *= 0.85 + 0.25 * vn(vec2(vUv.y * 0.5, vK * 3.0));
     vec3 dayC = stone * sh * vec3(0.62, 0.64, 0.70);
-    vec3 nightC = stone * sh * vec3(0.08, 0.08, 0.14);
+    vec3 nightC = stone * sh * vec3(0.06, 0.07, 0.13);
     col = mix(dayC, nightC, uNight);
   }
   float fg = 1.0 - exp(-vDist * vDist * uDens * uDens);
@@ -132,14 +262,30 @@ void main(){
   vec3 sky = mix(uFog, zen, pow(clamp(h, 0.0, 1.0), 0.5));
   float sd = max(dot(d, uSun), 0.0);
   sky += vec3(1.0, 0.55, 0.22) * pow(sd, 5.0) * 0.55 + vec3(1.0, 0.86, 0.62) * pow(sd, 48.0) * 0.9 + vec3(1.0) * smoothstep(0.9993, 0.9998, sd) * 3.0;
-  sky = mix(sky, uFog, smoothstep(0.02, -0.12, h) );
-  vec3 nz = mix(vec3(0.075, 0.03, 0.12), vec3(0.0, 0.0, 0.012), pow(clamp(h, 0.0, 1.0), 0.45));
+  vec2 cuv = d.xz / (abs(d.y) + 0.38) * 1.5 + vec2(uTime * 0.004, 0.0);
+  float cn = fbm(cuv * 1.7);
+  float cm = smoothstep(0.50, 0.78, cn) * smoothstep(0.02, 0.2, h) * (1.0 - smoothstep(0.5, 0.9, h));
+  vec3 cloudC = mix(vec3(0.92, 0.80, 0.74), vec3(1.0, 0.70, 0.40), pow(sd, 2.0)) * (0.80 + 0.45 * sd);
+  sky = mix(sky, cloudC, cm * 0.5);
+  sky = mix(sky, uFog, smoothstep(0.02, -0.12, h));
+  vec3 md = normalize(vec3(0.4, 0.5, -0.75));
+  vec3 nz = mix(vec3(0.15, 0.06, 0.24), vec3(0.008, 0.008, 0.045), pow(clamp(h, 0.0, 1.0), 0.40));
+  nz += vec3(0.42, 0.14, 0.46) * exp(-abs(h) * 7.0) * 0.8;
+  float hz = fbm(vec2(atan(d.z, d.x) * 2.6 + uTime * 0.004, h * 5.0));
+  nz += vec3(0.30, 0.11, 0.38) * smoothstep(0.35, 0.8, hz) * smoothstep(0.55, 0.02, h) * 0.55;   // 짙은 보랏빛 안개층
+  float cn2 = fbm(d.xz / (abs(d.y) + 0.35) * 1.3 + vec2(uTime * 0.003, 5.0));
+  nz += vec3(0.16, 0.08, 0.26) * smoothstep(0.52, 0.78, cn2) * smoothstep(0.03, 0.25, h) * (1.0 - smoothstep(0.55, 0.95, h)) * 0.8;
   vec2 an = vec2(atan(d.z, d.x), asin(clamp(d.y, -1., 1.)));
   vec2 id = floor(an * vec2(120.0, 80.0));
   float r = hash(id);
   float star = step(0.9935, r) * smoothstep(0.0, 0.25, h) * (0.5 + 0.5 * sin(uTime * 2.0 + r * 80.0));
-  nz += vec3(0.9, 0.85, 1.0) * star * 0.9;
-  nz += vec3(0.7, 0.2, 0.6) * pow(sd, 10.0) * 0.18;
+  nz += vec3(0.9, 0.85, 1.0) * star * 1.3;
+  vec2 id2 = floor(an * vec2(46.0, 30.0)); float r2 = hash(id2 + 7.7);
+  vec2 fc = fract(an * vec2(46.0, 30.0)) - 0.5;
+  nz += vec3(1.0, 0.92, 0.85) * step(0.985, r2) * smoothstep(0.30, 0.0, length(fc)) * smoothstep(0.05, 0.35, h) * (0.7 + 0.3 * sin(uTime * 1.3 + r2 * 60.0)) * 1.5;
+  float mdp = dot(d, md);
+  float crat = 0.82 + 0.18 * vn(an * 90.0);
+  nz += vec3(0.92, 0.94, 1.0) * smoothstep(0.9972, 0.9977, mdp) * 2.0 * crat + vec3(0.40, 0.45, 0.85) * pow(max(mdp, 0.0), 40.0) * 0.6 + vec3(0.5, 0.2, 0.7) * pow(max(mdp, 0.0), 8.0) * 0.16;
   nz = mix(nz, uFog, smoothstep(0.02, -0.12, h));
   gl_FragColor = vec4(mix(sky, nz, uNight), 1.0);
 }`;
@@ -155,7 +301,7 @@ void main(){
   float n = fbm(q);
   float a = smoothstep(uCover, uCover + 0.26, n);
   float lit = clamp((n - fbm(q + vec2(0.35, 0.2) * 0.4)) * 6.0 + 0.55, 0.0, 1.0);
-  vec3 dayC = mix(vec3(0.70, 0.74, 0.86), vec3(1.0, 0.95, 0.88), lit);
+  vec3 dayC = mix(vec3(0.70, 0.72, 0.84), vec3(1.0, 0.92, 0.82), lit);
   vec3 nightC = mix(vec3(0.05, 0.03, 0.10), vec3(0.28, 0.12, 0.34), lit);
   vec3 col = mix(dayC, nightC, uNight);
   float fg = 1.0 - exp(-vDist * vDist * uDens * uDens * 0.7);
@@ -170,9 +316,9 @@ void main(){
   vec2 q = vec2(vW.x, uOff.y - vW.z);
   float n = fbm(q * 0.004);
   float m = vn(q * 0.02);
-  vec3 g1 = vec3(0.14, 0.34, 0.20), g2 = vec3(0.36, 0.52, 0.30), g3 = vec3(0.55, 0.50, 0.34);
+  vec3 g1 = vec3(0.14, 0.30, 0.18), g2 = vec3(0.34, 0.48, 0.28), g3 = vec3(0.55, 0.48, 0.32);
   vec3 dayC = mix(mix(g1, g2, n), g3, smoothstep(0.55, 0.8, m) * 0.5) * (0.65 + uSun.y * 0.6);
-  vec3 nightC = mix(vec3(0.01, 0.03, 0.04), vec3(0.04, 0.02, 0.07), n);
+  vec3 nightC = mix(vec3(0.01, 0.02, 0.04), vec3(0.04, 0.02, 0.07), n);
   vec3 col = mix(dayC, nightC, uNight);
   float fg = 1.0 - exp(-vDist * vDist * uDens * uDens * 0.7);
   gl_FragColor = vec4(mix(col, uFog, clamp(fg, 0.0, 1.0)), 1.0);
@@ -185,13 +331,13 @@ uniform float uSeed;
 varying vec2 vUv; varying float vDist;
 void main(){
   float x = abs(vUv.x - 0.5) * 2.0;
-  float across = pow(1.0 - x, 1.6);
-  float along = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
-  float fl = 0.72 + 0.28 * vn(vec2(vUv.x * 5.0 + uSeed, vUv.y * 4.0 - uTime * 0.25));
-  float near = smoothstep(14.0, 70.0, vDist);
-  float far = 1.0 - smoothstep(520.0, 900.0, vDist);
-  float a = across * along * fl * near * far * mix(0.34, 0.07, uNight);
-  vec3 c = mix(vec3(1.0, 0.84, 0.55), vec3(0.8, 0.4, 1.0), uNight);
+  float across = pow(max(1.0 - x, 0.0), 2.6);
+  float along = smoothstep(0.0, 0.30, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
+  float fl = 0.78 + 0.22 * vn(vec2(vUv.x * 4.0 + uSeed, vUv.y * 3.0 - uTime * 0.18));
+  float near = smoothstep(18.0, 110.0, vDist);
+  float far = 1.0 - smoothstep(480.0, 880.0, vDist);
+  float a = across * along * fl * near * far * mix(0.20, 0.045, uNight);
+  vec3 c = mix(vec3(1.0, 0.80, 0.50), vec3(0.55, 0.60, 1.0), uNight);
   gl_FragColor = vec4(c * a, a);
 }`;
 
@@ -216,11 +362,11 @@ export function createClouds() {
   return g;
 }
 
-/* ───────── 인스턴스 배치(도시·아치·난간) ───────── */
+/* ───────── 인스턴스 배치(도시·아치·난간·가로등) ───────── */
+// 황금시간 통일 팔레트: 테라코타·샌드스톤·딥 브라운·앤티크 골드 (+ 유리 타워 약간)
 const PAL = [
-  [0.86, 0.74, 0.58], [0.80, 0.50, 0.36], [0.90, 0.70, 0.38], [0.93, 0.86, 0.72], [0.78, 0.58, 0.55],
-  [0.45, 0.62, 0.64], [0.52, 0.58, 0.76], [0.70, 0.66, 0.58], [0.84, 0.64, 0.48], [0.62, 0.46, 0.40],
-  [0.92, 0.34, 0.52], [0.30, 0.72, 0.92], [0.96, 0.62, 0.20], [0.55, 0.42, 0.92],
+  [0.70, 0.40, 0.28], [0.70, 0.40, 0.28], [0.80, 0.67, 0.48], [0.80, 0.67, 0.48], [0.40, 0.29, 0.23],
+  [0.76, 0.60, 0.30], [0.86, 0.77, 0.62], [0.60, 0.40, 0.36], [0.68, 0.52, 0.32], [0.40, 0.29, 0.23], [0.34, 0.42, 0.50],
 ];
 const CH = 8, CHL = 90;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -237,7 +383,7 @@ class Batch {
 const ARCHES = [
   { s: 185, R: 56, drop: 30, depth: 14, thick: 8, giant: false },
   { s: 320, R: 60, drop: 32, depth: 14, thick: 9, giant: false },
-  { s: 500 - 40, R: 58, drop: 31, depth: 14, thick: 8, giant: false },
+  { s: 460, R: 58, drop: 31, depth: 14, thick: 8, giant: false },
   { s: 590, R: 62, drop: 33, depth: 14, thick: 9, giant: false },
   { s: 695, R: 56, drop: 30, depth: 12, thick: 8, giant: false },
   { s: 60, R: 150, drop: 118, depth: 26, thick: 16, giant: true },
@@ -257,11 +403,30 @@ function buildBatches() {
   };
   const pick = () => PAL[Math.floor(rnd() * PAL.length)];
   const tint = (c, k) => [Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k)];
+  const CORN = [0.30, 0.22, 0.18];
 
-  // 1) 절벽 도시 — 양옆으로 산처럼 쌓이는 고밀도 블록 (한 번에 그리는 InstancedMesh)
+  // 옥탑 구조물(물탱크·굴뚝·안테나·환기구)
+  const rooftop = (x, y, z, w) => {
+    const r = rnd();
+    if (r < 0.30) {                                   // 물탱크(다리 + 몸통)
+      const tw = Math.min(2.6, w * 0.5);
+      add(x - tw * .35, y + 0.9, z, 0.25, 1.8, 0.25, 0, 0, 0, CORN, 0); add(x + tw * .35, y + 0.9, z, 0.25, 1.8, 0.25, 0, 0, 0, CORN, 0);
+      add(x, y + 1.8 + tw * .55, z, tw, tw * 1.1, tw, 0, 0, 0, [0.52, 0.38, 0.28], 0);
+    } else if (r < 0.55) {                            // 굴뚝
+      add(x, y + 3.5, z, 0.9, 7, 0.9, 0, 0, 0, [0.46, 0.30, 0.24], 0); add(x, y + 7.1, z, 1.2, 0.3, 1.2, 0, 0, 0, CORN, 0);
+    } else if (r < 0.80) {                            // 안테나
+      const h = 10 + rnd() * 18;
+      add(x, y + h / 2, z, 0.22, h, 0.22, 0, 0, 0, [0.28, 0.26, 0.26], 0); add(x, y + h * 0.7, z, 2.0, 0.16, 0.16, 0, 0, 0, [0.28, 0.26, 0.26], 0);
+    } else {                                          // 계단탑/환기구
+      add(x, y + 1.3, z, Math.min(w * 0.5, 3.4), 2.6, Math.min(w * 0.5, 3.4), 0, 0, 0, tint(pick(), 0.85), 0);
+    }
+  };
+
+  // 1) 절벽 도시
   const zones = [
-    { csz: 8, d0: 17, n: 11, ns: 90 },
+    { csz: 8, d0: 17, n: 11, ns: 90, near: true },
     { csz: 16, d0: 105, n: 13, ns: 45 },
+    { csz: 24, d0: 300, n: 6, ns: 30, far: true },   // 원경 스카이라인 레이어
   ];
   for (const z of zones) {
     for (let side = -1; side <= 1; side += 2) {
@@ -271,10 +436,11 @@ function buildBatches() {
         for (let id = 0; id < z.n; id++) {
           const dx = z.d0 + id * z.csz;
           if (carved(s, dx)) continue;
-          if (open > 0.30 && dx < 40 + (open - 0.3) * 700) continue;
-          if (rnd() < 0.05) continue;
+          if (!z.far && open > 0.30 && dx < 40 + (open - 0.3) * 700) continue;
+          if (rnd() < (z.far ? 0.12 : 0.05)) continue;
           const nA = vnoise(s / 36 + side * 5, dx / 45, 20);
-          let f = 6 + (dx - 17) * (z.csz > 8 ? 0.7 : 0.38) + (nA - 0.5) * (z.csz > 8 ? 90 : 34) + 40 * vnoise(s / 90, dx / 120, 8);
+          let f = z.far ? 70 + (dx - 300) * 0.35 + (nA - 0.5) * 120 + 60 * vnoise(s / 60, dx / 80, 12)
+            : 6 + (dx - 17) * (z.csz > 8 ? 0.7 : 0.38) + (nA - 0.5) * (z.csz > 8 ? 90 : 34) + 40 * vnoise(s / 90, dx / 120, 8);
           f = Math.max(4, Math.floor(f / 6) * 6);
           const x0 = roadX(s) + side * dx + (rnd() - 0.5) * 1.2;
           let yt = roadY(s) + f;
@@ -282,37 +448,40 @@ function buildBatches() {
           const base = pick();
           const win = 1 + rnd() * 90;
           add(x0, (yt - 260) / 2, -s, w, yt + 260, w * (0.95 + rnd() * 0.1), 0, 0, 0, base, win);
-          let tw = w; const nt = Math.floor(rnd() * 3) + (dx < 60 ? 1 : 0);
+          if (z.near && rnd() < 0.3) add(x0, yt - 9, -s, w * 1.07, 0.55, w * 1.07, 0, 0, 0, tint(CORN, 1.1), 0);   // 발코니 밴드
+          if (!z.far) add(x0, yt + 0.3, -s, w * 1.08, 0.6, w * 1.08, 0, 0, 0, CORN, 0);     // 코니스
+          let tw = w; const nt = z.far ? 0 : Math.floor(rnd() * 3) + (dx < 60 ? 1 : 0);
+          let tx = x0, tz = -s;
           for (let t = 0; t < nt; t++) {
-            tw *= 0.72 + rnd() * 0.2;
+            tw *= 0.70 + rnd() * 0.2;
             const h = (z.csz > 8 ? 6 : 3) + rnd() * (z.csz > 8 ? 22 : 12);
             const c = tint(rnd() < 0.7 ? base : pick(), 0.9 + rnd() * 0.2);
-            add(x0 + (rnd() - 0.5) * (w - tw), yt + h / 2, -s + (rnd() - 0.5) * (w - tw), tw, h, tw, 0, 0, 0, c, 1 + rnd() * 90);
+            tx = x0 + (rnd() - 0.5) * (w - tw); tz = -s + (rnd() - 0.5) * (w - tw);
+            add(tx, yt + h / 2, tz, tw, h, tw, 0, 0, 0, c, 1 + rnd() * 90);
             yt += h;
           }
-          if (rnd() < 0.06) { const h = 12 + rnd() * 26; add(x0, yt + h / 2, -s, 1.8, h, 1.8, 0, 0, 0, tint(base, 1.1), 0); }
+          if (!z.far && rnd() < (z.near ? 0.4 : 0.18)) rooftop(tx, yt, tz, tw);
+          if (rnd() < 0.05) { const h = 12 + rnd() * 26; add(x0, yt + h / 2, -s, 1.8, h, 1.8, 0, 0, 0, tint(base, 1.1), 0); }
         }
       }
     }
   }
 
-  // 2) 거대 아치 메가스트럭처 + 아치 위에 올라탄 도시
-  const stone = [0.70, 0.60, 0.48];
+  // 2) 거대 아치 메가스트럭처 (석회암 + 위에 올라탄 도시)
+  const stone = [0.78, 0.71, 0.58];
   for (const a of ARCHES) {
     const cx = roadX(a.s), cy = roadY(a.s) - a.drop, cz = -a.s;
     const N = a.giant ? 44 : 26;
     const chord = (Math.PI * a.R / N) * 1.1;
     for (let i = 0; i < N; i++) {
       const ang = (i + 0.5) / N * Math.PI;
-      const jit = 0.94 + 0.1 * rnd();
+      const jit = 0.92 + 0.12 * rnd();
       add(cx + Math.cos(ang) * a.R, cy + Math.sin(ang) * a.R, cz, chord, a.thick, a.depth, 0, 0, ang + Math.PI / 2, tint(stone, jit), 0);
     }
-    // 다리 기둥(아래로 계곡까지)
     for (let sd = -1; sd <= 1; sd += 2) {
       const px = cx + sd * a.R;
-      add(px, (cy - 260) / 2, cz, a.thick * 1.05, cy + 260, a.depth * 1.05, 0, 0, 0, tint(stone, 0.9), 0);
+      add(px, (cy - 260) / 2, cz, a.thick * 1.05, cy + 260, a.depth * 1.05, 0, 0, 0, tint(stone, 0.88), 0);
     }
-    // 아치 위 도시
     const steps = a.giant ? 52 : 24;
     for (let i = 0; i < steps; i++) {
       const ang = (i + 0.5) / steps * Math.PI;
@@ -323,21 +492,23 @@ function buildBatches() {
         const wdt = (a.giant ? 9 : 5) + rnd() * (a.giant ? 9 : 5);
         const h = (a.giant ? 10 : 5) + rnd() * (a.giant ? 36 : 14) * (0.4 + 0.6 * Math.sin(ang));
         const dz = (rnd() - 0.5) * Math.max(0, a.depth - wdt);
-        add(bx + (rnd() - 0.5) * 3, by + h / 2 - 3 + (r ? 0 : 0), cz + dz, wdt, h + 6, Math.min(wdt, a.depth * 0.9), 0, 0, 0, pick(), 1 + rnd() * 90);
-        if (rnd() < 0.22) add(bx, by + h + 8, cz + dz, 1.6, 12 + rnd() * 20, 1.6, 0, 0, 0, tint(stone, 1.15), 0);
+        add(bx + (rnd() - 0.5) * 3, by + h / 2 - 3, cz + dz, wdt, h + 6, Math.min(wdt, a.depth * 0.9), 0, 0, 0, pick(), 1 + rnd() * 90);
+        add(bx, by + h + 3.2, cz + dz, wdt * 1.08, 0.5, Math.min(wdt, a.depth * 0.9) * 1.08, 0, 0, 0, CORN, 0);
+        if (rnd() < 0.22) add(bx, by + h + 8, cz + dz, 1.6, 12 + rnd() * 20, 1.6, 0, 0, 0, tint(stone, 1.1), 0);
       }
     }
   }
 
-  // 3) 난간(레일) + 교각
-  const rail = [0.92, 0.84, 0.66];
+  // 3) 금속 가드레일(win -2) + 교각 + 가로등(기둥 + 발광 헤드 win -1)
+  const rail = [0.80, 0.78, 0.74];
   for (let s = 0; s < L; s += 4) {
     if (!hasRoad(s) || !hasRoad(s + 4)) continue;
     const sm = s + 2, hw = roadHW(sm);
     const ry = -Math.atan(roadDX(sm)), rx = Math.atan(roadDY(sm));
     for (let sd = -1; sd <= 1; sd += 2) {
-      add(roadX(sm) + sd * (hw - 0.25), roadY(sm) + 1.0, -sm, 0.16, 0.26, 4.15, rx, ry, 0, rail, 0);
-      add(roadX(s) + sd * (hw - 0.25), roadY(s) + 0.55, -s, 0.28, 1.1, 0.28, 0, 0, 0, tint(rail, 0.8), 0);
+      add(roadX(sm) + sd * (hw - 0.25), roadY(sm) + 1.0, -sm, 0.16, 0.26, 4.15, rx, ry, 0, rail, -2);
+      add(roadX(sm) + sd * (hw - 0.25), roadY(sm) + 0.62, -sm, 0.10, 0.12, 4.15, rx, ry, 0, rail, -2);
+      add(roadX(s) + sd * (hw - 0.25), roadY(s) + 0.55, -s, 0.28, 1.1, 0.28, 0, 0, 0, rail, -2);
     }
   }
   for (let s = 18; s < L; s += 36) {
@@ -346,10 +517,18 @@ function buildBatches() {
     add(roadX(s), (y - 260) / 2, -s, 4.6, y + 260, 3.6, 0, 0, 0, [0.58, 0.5, 0.42], 0);
     add(roadX(s), y - 0.6, -s, hw * 2 - 1.2, 1.4, 5.4, 0, 0, 0, [0.66, 0.58, 0.48], 0);
   }
+  for (let k = 0, s = 18; s < L; s += 36, k++) {
+    if (nearGap(s, 10, 10)) continue;
+    const side = k % 2 === 0 ? -1 : 1, hw = roadHW(s), x = roadX(s) + side * (hw + 0.35), y = roadY(s);
+    const H = 8.2;
+    add(x, y + H / 2, -s, 0.26, H, 0.26, 0, 0, 0, [0.20, 0.20, 0.22], 0);
+    add(x - side * 1.35, y + H - 0.05, -s, 2.7, 0.14, 0.14, 0, 0, 0, [0.20, 0.20, 0.22], 0);
+    add(x - side * 2.7, y + H - 0.18, -s, 0.9, 0.14, 0.42, 0, 0, 0, [1, 0.85, 0.6], -1);
+  }
   return chunks;
 }
 
-/* ───────── 한 타일(720m)의 템플릿: 지오메트리 1회 생성 후 타일 3개가 공유 ───────── */
+/* ───────── 한 타일(720m)의 템플릿 ───────── */
 function buildRoadGeometry() {
   const pos = [], uvs = [], hws = [], ks = [], idx = [];
   const T = 2.4;
@@ -359,12 +538,12 @@ function buildRoadGeometry() {
     const s = i, cx = roadX(s), y = roadY(s), hw = roadHW(s);
     const base = pos.length / 3;
     const push = (x, yy, k, lat) => { pos.push(x, yy, -s); uvs.push(lat, s); hws.push(hw); ks.push(k); };
-    push(cx - hw, y, 0, -hw);         // 0 topL
-    push(cx + hw, y, 0, hw);          // 1 topR
-    push(cx - hw, y, 1, -hw);         // 2 sUL
-    push(cx - hw, y - T, 2, -hw);     // 3 sLL
-    push(cx + hw, y, 1, hw);          // 4 sUR
-    push(cx + hw, y - T, 2, hw);      // 5 sLR
+    push(cx - hw, y, 0, -hw);
+    push(cx + hw, y, 0, hw);
+    push(cx - hw, y, 1, -hw);
+    push(cx - hw, y - T, 2, -hw);
+    push(cx + hw, y, 1, hw);
+    push(cx + hw, y - T, 2, hw);
     vi[i] = base;
   }
   const quad = (a, b, c, d) => { idx.push(a, b, c, b, d, c); };
@@ -415,16 +594,15 @@ export function buildTemplate() {
   });
   const roadGeo = buildRoadGeometry();
   const roadMat = new THREE.ShaderMaterial({ uniforms: sharedU(), vertexShader: ROAD_VS, fragmentShader: ROAD_FS, side: THREE.DoubleSide });
-  // 빛줄기 정의 (아치 사이로 쏟아지는 황금빛)
   const rnd = mulberry32(99);
   const dirLight = U.uSun.value.clone().negate().normalize();
   const beamPlane = new THREE.PlaneGeometry(1, 1, 1, 1);
   const beamDefs = [];
   const spots = ARCHES.map((a) => ({ s: a.s, x: roadX(a.s), y: roadY(a.s) + 20 }));
   for (let i = 0; i < 6; i++) { const s = 30 + i * 120 + rnd() * 40; spots.push({ s, x: roadX(s) + (rnd() - 0.5) * 60, y: roadY(s) + 50 }); }
-  spots.forEach((sp, i) => {
+  spots.forEach((sp) => {
     for (let k = 0; k < 2; k++) {
-      beamDefs.push({ s: sp.s + (rnd() - 0.5) * 18, x: sp.x + (rnd() - 0.5) * 36 + (k ? 8 : -8), y: sp.y + 40 + rnd() * 40, w: 14 + rnd() * 20, len: 240 + rnd() * 80, kind: k, seed: rnd() * 50 });
+      beamDefs.push({ s: sp.s + (rnd() - 0.5) * 18, x: sp.x + (rnd() - 0.5) * 36 + (k ? 8 : -8), y: sp.y + 40 + rnd() * 40, w: 18 + rnd() * 24, len: 240 + rnd() * 80, kind: k, seed: rnd() * 50 });
     }
   });
   return { chunkDefs, cityMat, roadGeo, roadMat, beamPlane, beamDefs, dirLight, totalInstances };
@@ -453,7 +631,6 @@ export function createTile(T) {
   group.matrixAutoUpdate = true;
   return { group, chunks, beams, k: -999 };
 }
-
 
 
 

@@ -6,28 +6,28 @@
 <meta name="theme-color" content="#0b0d14">
 <meta name="mobile-web-app-capable" content="yes">
 <title>바즐모 절벽 라이드 · BZM CLIFF RIDE</title>
-<link rel="stylesheet" href="css/style.css?v=1">
+<link rel="stylesheet" href="css/style.css?v=3">
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }
 </script>
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <div id="hud" class="hidden">
-  <div class="hud-l">
+  <div class="hud-l pill">
     <div class="dist"><b id="hDist">0</b><small>m</small></div>
-    <div class="spd"><b id="hSpd">0</b><small>km/h</small></div>
+    <div class="spd"><b id="hSpd">0</b><small>km/h</small><span class="gear" id="hGear">N</span></div>
     <div class="hp" id="hHp"><i></i><i></i><i></i></div>
   </div>
-  <div class="hud-c">
+  <div class="hud-c pill">
     <div id="hCombo" class="combo">콤보 <b>x0</b></div>
     <div class="fuel"><div id="hFuel"></div></div>
   </div>
   <div class="hud-r">
     <button id="btnPause" class="ib" aria-label="일시정지"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
     <button id="btnMute" class="ib" aria-label="음소거"><svg id="icoSnd" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="w" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-    <div class="best">최고속 <b id="hMax">0</b></div>
+    <div class="best pill">최고속 <b id="hMax">0</b></div>
   </div>
   <div id="toast"></div>
 </div>
@@ -45,7 +45,7 @@
 
 <section id="ovStart" class="ov">
   <div class="card">
-    <div class="brand">BZM CLIFF RIDE</div>
+    <div class="brand">BZM CLIFF RIDE <span class="v2">V2</span></div>
     <h1>바즐모 절벽 라이드</h1>
     <p class="sub">끝없는 아치와 절벽 도시 사이를 질주하세요</p>
     <div class="rec">최고 기록 <b id="sBest">0</b> 점 · 최고속 <b id="sMax">0</b> km/h</div>
@@ -86,6 +86,10 @@
 <div id="boot">불러오는 중…</div>
 <div id="err" class="hidden"></div>
 
-<script type="module" src="js/main.js?v=1"></script>
+<script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>
+
+
+
+
