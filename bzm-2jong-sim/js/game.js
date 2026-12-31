@@ -1,9 +1,9 @@
 // 바즐모 2종소형 기능시험 연습장 — 3D 씬 · 물리 · 판정 · 카메라 (v4: 날씨·커스터마이즈·고스트·감점 핀·품질)
 import * as THREE from 'three';
-import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=35';
-import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=35';
-import { makeScoreboardDisplay } from './textures.js?v=35';
-import { getWeatherPreset } from './weather.js?v=35';
+import { COURSES, ORDER, WHEELBASE, PASS_SCORE, YARD, courseAt, TIRE_FRONT_HALF, TIRE_REAR_HALF, LINE_TOUCH_COOLDOWN, PENALTY_GRACE, PENALTY_GRACE_HARD, SL_CONE_R } from './course.js?v=36';
+import { buildWorld, createBike, createGhostBike, createPenaltyPin } from './entities.js?v=36';
+import { makeScoreboardDisplay } from './textures.js?v=36';
+import { getWeatherPreset } from './weather.js?v=36';
 
 // v4.1: 바이크 3D 모델의 기하 상수 — 판정점(타이어 접지 중심)과 1:1로 맞춘다.
 //   · 모델 원점 = 앞·뒷바퀴 축의 중간(앞축 +0.71, 뒤축 -0.72)
@@ -36,7 +36,7 @@ const FIXED_DT = 1 / 120;
 // ---- v2 조향 곡선 (점진적·부드러운 핸들) ----
 // 작게 누르면(각도 작을 때) 아주 천천히, 깊게 누를수록 각속도가 붙는 ease-in 곡선.
 // 각속도(rad/s) = MIN + (MAX-MIN) * (|조향각|/MAX_STEER)^EXP
-// v5.1 (?v=35): 버튼·슬라이드·키보드가 **같은 각속도 곡선 하나**를 쓴다.
+// v5.1 (?v=36): 버튼·슬라이드·키보드가 **같은 각속도 곡선 하나**를 쓴다.
 //   v2~v5.0은 슬라이드만 STEER_SLIDE(0.90→3.40·지수 1.15)를 따로 써서 버튼(0.50→3.20·지수 1.30)보다 약 1.8~1.9배 빨랐다
 //   — 같은 0.5초에 버튼 22.8° vs 슬라이드 47.5°, 풀락 0.77초 vs 0.54초 — 입력 방식에 따라 핸들 꺾이는 각도가 달랐다.
 const STEER_TURN_MIN = 0.50, STEER_TURN_MAX = 3.20, STEER_TURN_EXP = 1.30;     // ◀▶ 버튼 · ↔ 슬라이드 · 키보드 공통: 풀락(38°)까지 약 0.53초

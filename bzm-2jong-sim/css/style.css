@@ -446,7 +446,9 @@ kbd {
 .board-head .card-title { text-align: left; margin: 2px 0 0; font-size: 22px; }
 .board-head .card-title em { font-style: normal; color: var(--orange); }
 .board-close { border: none; background: #eef3fb; color: #35507a; width: 34px; height: 34px; border-radius: 50%; font-size: 15px; font-weight: 900; flex: 0 0 auto; }
-.lb-tabs { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+/* v5.3: 코스 탭 줄이 카드 높이에 눌려 위·아래가 잘리던 버그 수정 — overflow-x:auto 스크롤 상자는 min-height:auto가 0으로 계산돼 flex-shrink:1이면 납작하게 줄어든다. flex:0 0 auto로 고정 + 테두리가 잘리지 않게 1px 여유. */
+.lb-tabs { display: flex; gap: 5px; overflow-x: auto; flex: 0 0 auto; padding: 1px 1px 3px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.lb-tabs::-webkit-scrollbar { display: none; }
 .lb-tab { flex: 0 0 auto; border: 1.5px solid #c9d6e8; background: #f2f6fc; color: #35507a; border-radius: 999px; padding: 5px 10px; font-size: 11.5px; font-weight: 800; white-space: nowrap; }
 .lb-tab.active { background: var(--navy); color: #fff; border-color: var(--navy); }
 /* v5.0: 순위표 난이도 세그먼트 (🟢 노멀 / 🔥 하드(실전)) */

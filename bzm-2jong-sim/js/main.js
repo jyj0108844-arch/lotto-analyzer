@@ -1,11 +1,11 @@
 // 바즐모 2종소형 기능시험 연습장 v4 — UI · 입력 · 기록 · 공유 · 명예의 전당 · 날씨/커스터마이즈/고스트/미션
-import { SoundEngine } from './audio.js?v=35';
-import { Game } from './game.js?v=35';
-import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=35';
-import { Leaderboard, LB_MAX, sanitizeNick, normDiff, kstWeekStart, kstWeekEnd, kstWeekLabel, kstWeekRange, kstMonthDay } from './leaderboard.js?v=35';
-import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=35';
-import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=35';
-import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=35';
+import { SoundEngine } from './audio.js?v=36';
+import { Game } from './game.js?v=36';
+import { COURSES, ORDER, PASS_SCORE, GUIDE_POINTS, GUIDE_REAR_POINTS, guljeolSignedDist } from './course.js?v=36';
+import { Leaderboard, LB_MAX, sanitizeNick, normDiff, kstWeekStart, kstWeekEnd, kstWeekLabel, kstWeekRange, kstMonthDay } from './leaderboard.js?v=36';
+import { WEATHERS, WEATHER_IDS, getWeatherPreset } from './weather.js?v=36';
+import { BIKE_STYLES, HELMET_COLORS } from './entities.js?v=36';
+import { drawRunMap, locatePenalty, locatePenaltyShort } from './map.js?v=36';
 
 const $ = (id) => document.getElementById(id);
 const REC_KEY = 'bzm-2jong-records-v1';
@@ -1665,7 +1665,7 @@ updateGhostUI();
 renderMissions();
 lb.initRemote();
 
-// ---------- v3.1: PWA 서비스워커 (network-first — ?v=35 업데이트가 바로 보이게) ----------
+// ---------- v3.1: PWA 서비스워커 (network-first — ?v=36 업데이트가 바로 보이게) ----------
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     try {
